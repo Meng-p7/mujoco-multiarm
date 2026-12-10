@@ -89,8 +89,15 @@ class ConsoleSession:
     def camera_names(self) -> list[str]:
         return self.env.camera_names()
 
-    def render_camera(self, name: str) -> np.ndarray:
-        return self.env.render_camera(name, self.image_size[0], self.image_size[1])
+    def render_camera(
+        self,
+        name: str,
+        height: int | None = None,
+        width: int | None = None,
+    ) -> np.ndarray:
+        height = self.image_size[0] if height is None else int(height)
+        width = self.image_size[1] if width is None else int(width)
+        return self.env.render_camera(name, height, width)
 
     def robot_state(self) -> list[dict]:
         states = []
@@ -99,6 +106,7 @@ class ConsoleSession:
             states.append(
                 {
                     "name": name,
+                    "joint_names": list(robot.spec.joints),
                     "qpos": robot.qpos,
                     "qvel": robot.qvel,
                     "tcp_position": position,

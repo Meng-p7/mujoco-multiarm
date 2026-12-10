@@ -18,6 +18,9 @@ def test_console_session_controls_and_cameras() -> None:
         assert session.step_count == 1
         assert len(session.tcp_trajectory["piper"]) == 2
         assert session.render_camera("piper_wrist_cam").shape == (240, 320, 3)
+        assert session.render_camera("piper_wrist_cam", 60, 80).shape == (60, 80, 3)
+        state = session.robot_state()[0]
+        assert state["joint_names"] == list(session.env.robots["piper"].spec.joints)
         session.reset()
         assert session.step_count == 0
         assert not session.running

@@ -25,7 +25,7 @@ def main() -> None:
         assert app.session.step_count == 1
         assert app.camera_labels
         root.update_idletasks()
-        root.destroy()
+        app.close()
         print("console smoke test passed")
         return
     launch()
