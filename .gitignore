@@ -1,0 +1,12 @@
+.pixi/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+MUJOCO_LOG.TXT
+data/
+outputs/
+videos/
+dist/
+build/
+*.egg-info/

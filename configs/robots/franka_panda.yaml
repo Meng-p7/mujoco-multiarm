@@ -1,0 +1,43 @@
+name: franka_panda
+display_name: Franka Emika Panda
+source:
+  type: local
+  path: assets/franka_panda/panda.xml
+joints: [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+actuators: [actuator1, actuator2, actuator3, actuator4, actuator5, actuator6, actuator7]
+joint_limits:
+  - [-2.8973, 2.8973]
+  - [-1.7628, 1.7628]
+  - [-2.8973, 2.8973]
+  - [-3.0718, -0.0698]
+  - [-2.8973, 2.8973]
+  - [-0.0175, 3.7525]
+  - [-2.8973, 2.8973]
+home:
+  keyframe: home
+  qpos: [0.0, 0.0, 0.0, -1.57079, 0.0, 1.57079, -0.7853, 0.04, 0.04]
+  ctrl: [0.0, 0.0, 0.0, -1.57079, 0.0, 1.57079, -0.7853, 255.0]
+gripper:
+  actuator: actuator8
+  joints: [finger_joint1, finger_joint2]
+  mode: tendon
+  open_ctrl: 255.0
+  close_ctrl: 80.0
+  open_position: 0.04
+  close_position: 0.0
+tcp:
+  type: body
+  name: hand
+  position: [0.0, 0.0, 0.1034]
+base_pose: [0.0, -0.3, 0.0, 1.0, 0.0, 0.0, 0.0]
+physics:
+  finger_friction: 3.0
+license: Apache-2.0; see assets/licenses/FRANKA_PANDA_LICENSE
+metadata:
+  vendor: Franka Emika
+  dof: 7
+  noslip_iterations: 10
+  ground_solref: [0.001, 1.0]
+  ground_solimp: [0.99, 0.999, 0.001, 0.5, 2.0]
+  ground_friction: [2.0, 0.01, 0.001]
+  ground_condim: 4

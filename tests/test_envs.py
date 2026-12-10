@@ -1,0 +1,177 @@
+import mujoco
+import numpy as np
+import pytest
+
+from mujoco_multiarm.envs import (
+    ActionDelayWrapper,
+    BaseManipulationEnv,
+    DomainRandomizationWrapper,
+    ObservationNoiseWrapper,
+    PegInHoleTask,
+    PickPlaceTask,
+)
+from mujoco_multiarm.robots import load_robot_spec
+from mujoco_multiarm.scenes import SceneBuilder
+
+
+def make_yam_env(**kwargs) -> BaseManipulationEnv:
+    builder = SceneBuilder()
+    builder.add_light()
+    builder.add_robot(load_robot_spec("i2rt_yam"))
+    builder.add_camera()
+    task = PegInHoleTask(builder)
+    return BaseManipulationEnv(builder, task, frame_skip=2, max_steps=10, **kwargs)
+
+
+def make_franka_env(**kwargs) -> BaseManipulationEnv:
+    builder = SceneBuilder()
+    builder.add_light()
+    builder.add_robot(load_robot_spec("franka_panda"))
+    task = PickPlaceTask(builder)
+    return BaseManipulationEnv(
+        builder,
+        task,
+        frame_skip=2,
+        max_steps=10,
+        settle_steps=20,
+        **kwargs,
+    )
+
+
+def test_yam_env_reset_step_and_observation_schema() -> None:
+    env = make_yam_env()
+    observation, _ = env.reset(seed=0)
+    assert observation.shape == env.observation_space.shape == (33,)
+    assert len(env.observation_names()) == env.observation_dim
+    assert np.all(np.isfinite(observation))
+
+    next_observation, reward, terminated, truncated, info = env.step(
+        np.zeros(env.action_space.shape, dtype=np.float32)
+    )
+    assert next_observation.shape == observation.shape
+    assert isinstance(reward, float)
+    assert not terminated and not truncated
+    assert info["step"] == 1
+    assert "tip_to_socket_dist" in info
+    assert env.contact_forces().ndim == 2
+    assert env.contact_forces().shape[1] == 6
+    env.close()
+
+
+def test_dropped_peg_terminates() -> None:
+    env = make_yam_env()
+    env.reset(seed=0)
+    qadr = env.model.jnt_qposadr[env.task.peg_joint_id]
+    env.data.qpos[qadr + 2] = -0.1
+    mujoco.mj_forward(env.model, env.data)
+    _, _, terminated, _, info = env.step(
+        np.zeros(env.action_space.shape, dtype=np.float32)
+    )
+    assert terminated
+    assert info["dropped"]
+    assert not info["success"]
+    env.close()
+
+
+def test_franka_pick_place_env_runs() -> None:
+    env = make_franka_env()
+    observation, _ = env.reset(seed=1)
+    assert observation.shape == env.observation_space.shape == (33,)
+    result = env.step(np.zeros(env.action_space.shape, dtype=np.float32))
+    assert np.all(np.isfinite(result[0]))
+    assert result[4]["step"] == 1
+    assert "object_target_xy_distance" in result[4]
+    env.close()
+
+
+def test_multiarm_env_splits_actions() -> None:
+    builder = SceneBuilder()
+    builder.add_robot(
+        load_robot_spec("i2rt_yam"),
+        name="left",
+        base_pose=[0, 0.4, 0, 1, 0, 0, 0],
+    )
+    builder.add_robot(
+        load_robot_spec("piper"),
+        name="right",
+        base_pose=[0, -0.4, 0, 1, 0, 0, 0],
+    )
+    task = PegInHoleTask(builder)
+    env = BaseManipulationEnv(builder, task, frame_skip=1, max_steps=5)
+    observation, _ = env.reset(seed=0)
+    assert env.action_space.shape == (14,)
+    assert observation.shape == env.observation_space.shape == (53,)
+
+    before_left = env.robots["left"].ctrl.copy()
+    before_right = env.robots["right"].ctrl.copy()
+    env.step(np.ones(env.action_space.shape, dtype=np.float32))
+    assert not np.allclose(env.robots["left"].ctrl, before_left)
+    assert not np.allclose(env.robots["right"].ctrl, before_right)
+    env.close()
+
+
+def test_action_delay_wrapper_uses_initial_zero_action() -> None:
+    env = ActionDelayWrapper(make_yam_env(), delay_steps=1)
+    env.reset(seed=0)
+    before = env.unwrapped.robots["i2rt_yam"].ctrl.copy()
+    env.step(np.ones(env.action_space.shape, dtype=np.float32))
+    assert np.allclose(env.unwrapped.robots["i2rt_yam"].ctrl, before)
+    env.close()
+
+
+def test_observation_noise_wrapper_is_seeded() -> None:
+    plain = make_yam_env()
+    noisy = ObservationNoiseWrapper(make_yam_env(), noise_std=0.01)
+    plain_obs, _ = plain.reset(seed=3)
+    noisy_obs, _ = noisy.reset(seed=3)
+    assert not np.allclose(plain_obs, noisy_obs)
+    assert np.all(np.isfinite(noisy_obs))
+    plain.close()
+    noisy.close()
+
+
+def test_domain_randomization_changes_physics_deterministically() -> None:
+    env = DomainRandomizationWrapper(make_yam_env(), friction_range=(1.0, 1.0))
+    env.reset(seed=0)
+    first = env.unwrapped.model.geom_friction.copy()
+    env.reset(seed=0)
+    second = env.unwrapped.model.geom_friction.copy()
+    assert np.allclose(first, second)
+    assert np.allclose(first[:, 0], 1.0)
+    env.close()
+
+
+def test_headless_rgb_rendering() -> None:
+    env = make_yam_env(
+        render_mode="rgb_array",
+        camera_name="overhead_cam",
+        render_size=(48, 64),
+    )
+    env.reset(seed=0)
+    image = env.render()
+    assert image.shape == (48, 64, 3)
+    assert image.dtype == np.uint8
+    assert np.all(np.isfinite(image))
+    env.close()
+
+
+@pytest.mark.parametrize("robot", ["i2rt_yam", "piper", "franka_panda"])
+@pytest.mark.parametrize("task_type", ["peg", "pick"])
+def test_all_robot_task_combinations_run(robot: str, task_type: str) -> None:
+    builder = SceneBuilder()
+    builder.add_light()
+    builder.add_robot(load_robot_spec(robot))
+    task = PegInHoleTask(builder) if task_type == "peg" else PickPlaceTask(builder)
+    env = BaseManipulationEnv(
+        builder,
+        task,
+        frame_skip=1,
+        max_steps=2,
+        settle_steps=2 if task_type == "pick" else 0,
+    )
+    observation, _ = env.reset(seed=0)
+    result = env.step(np.zeros(env.action_space.shape, dtype=np.float32))
+    assert observation.shape == env.observation_space.shape
+    assert np.all(np.isfinite(result[0]))
+    assert result[4]["step"] == 1
+    env.close()

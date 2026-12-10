@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mujoco-multiarm"
+version = "0.1.0"
+description = "Modular, ROS-free MuJoCo manipulation platform for YAM, Piper, and Franka Panda"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "gymnasium>=1.0,<2",
+  "h5py>=3.10,<4",
+  "mujoco>=3.3,<4",
+  "mujoco-menagerie==2026.9.0",
+  "numpy>=1.26,<2.3",
+  "pyyaml>=6,<7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.6,<1"]
+lerobot = ["lerobot[dataset]>=0.7,<1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mujoco_multiarm"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"configs/robots" = "mujoco_multiarm/configs/robots"
+"assets" = "mujoco_multiarm/assets"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

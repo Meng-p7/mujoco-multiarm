@@ -1,0 +1,36 @@
+# Example: the same YAM spec can be loaded directly from MuJoCo Menagerie.
+# Copy to a custom name and adjust only when a different Menagerie revision is
+# required. The bundled local asset is the default for offline reproducibility.
+name: i2rt_yam_menagerie
+display_name: I2RT YAM (Menagerie)
+source:
+  type: menagerie
+  menagerie_id: i2rt_yam
+  entrypoint: yam
+joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+actuators: [joint1, joint2, joint3, joint4, joint5, joint6]
+joint_limits:
+  - [-2.61799, 3.05433]
+  - [0.0, 3.66519]
+  - [0.0, 3.66519]
+  - [-1.5708, 1.5708]
+  - [-1.5708, 1.5708]
+  - [-2.0944, 2.0944]
+home:
+  keyframe: home
+  qpos: [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, 0.0375, -0.0375]
+  ctrl: [0.0, 1.047, 1.047, 0.0, 0.0, 0.0, 0.0375]
+gripper:
+  actuator: gripper
+  joints: [left_finger, right_finger]
+  command_mode: delta
+  open_ctrl: 0.0375
+  close_ctrl: 0.0
+  open_position: 0.0375
+  close_position: 0.0
+tcp:
+  type: site
+  name: grasp_site
+physics:
+  gripper_kp: 800.0
+license: MIT; MuJoCo Menagerie i2rt_yam

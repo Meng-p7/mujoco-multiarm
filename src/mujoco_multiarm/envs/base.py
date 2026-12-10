@@ -1,0 +1,222 @@
+"""Standard Gymnasium manipulation environment."""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+import gymnasium as gym
+import mujoco
+import numpy as np
+from gymnasium import spaces
+
+from ..controllers import RobotActionAdapter
+from ..robots import RobotInstance
+from ..scenes import SceneBuilder
+from .tasks import ManipulationTask
+
+
+class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
+    """Robot-agnostic MuJoCo environment with a pluggable task."""
+
+    metadata: ClassVar[dict[str, Any]] = {
+        "render_modes": ["rgb_array", "human"],
+        "render_fps": 50,
+    }
+
+    def __init__(
+        self,
+        builder: SceneBuilder,
+        task: ManipulationTask,
+        *,
+        robot_names: list[str] | None = None,
+        frame_skip: int = 10,
+        action_scale: float = 0.05,
+        max_steps: int = 250,
+        render_mode: str | None = None,
+        camera_name: str | None = None,
+        render_size: tuple[int, int] = (360, 480),
+        settle_steps: int = 0,
+    ) -> None:
+        super().__init__()
+        if render_mode not in (None, "rgb_array", "human"):
+            raise ValueError(f"unsupported render mode: {render_mode}")
+        self.builder = builder
+        self.task = task
+        self.model, self.data, all_robots = builder.compile()
+        self.robots: dict[str, RobotInstance] = (
+            all_robots
+            if robot_names is None
+            else {name: all_robots[name] for name in robot_names}
+        )
+        if not self.robots:
+            raise ValueError("environment requires at least one robot")
+        self.frame_skip = int(frame_skip)
+        self.action_scale = float(action_scale)
+        self.max_steps = int(max_steps)
+        self.render_mode = render_mode
+        self.camera_name = camera_name
+        self.render_size = render_size
+        self.settle_steps = int(settle_steps)
+        self._step_count = 0
+        self._renderer: mujoco.Renderer | None = None
+        self._viewer = None
+        self.task.cache_ids(self.model, self.data)
+
+        self._action_slices: dict[str, slice] = {}
+        self.action_adapters: dict[str, RobotActionAdapter] = {}
+        offset = 0
+        for name, robot in self.robots.items():
+            self._action_slices[name] = slice(offset, offset + robot.action_dim)
+            self.action_adapters[name] = RobotActionAdapter(robot, self.action_scale)
+            offset += robot.action_dim
+        self.action_space = spaces.Box(
+            low=-1.0, high=1.0, shape=(offset,), dtype=np.float32
+        )
+        self.observation_space = spaces.Box(
+            low=-np.inf,
+            high=np.inf,
+            shape=(self.observation_dim,),
+            dtype=np.float32,
+        )
+        self.metadata["render_fps"] = int(
+            round(1.0 / (self.model.opt.timestep * self.frame_skip))
+        )
+
+    @property
+    def observation_dim(self) -> int:
+        robot_dim = sum(2 * len(robot.joint_ids) + 8 for robot in self.robots.values())
+        return robot_dim + self.task.observation_dim
+
+    def observation_names(self) -> list[str]:
+        names: list[str] = []
+        for name, robot in self.robots.items():
+            names.extend(f"{name}.qpos.{joint}" for joint in robot.spec.joints)
+            names.extend(f"{name}.qvel.{joint}" for joint in robot.spec.joints)
+            names.extend(f"{name}.tcp.position.{axis}" for axis in "xyz")
+            names.extend(f"{name}.tcp.quaternion.{axis}" for axis in "wxyz")
+            names.append(f"{name}.gripper.opening")
+        names.extend(f"task.{index}" for index in range(self.task.observation_dim))
+        return names
+
+    def action_names(self) -> list[str]:
+        names: list[str] = []
+        for name, robot in self.robots.items():
+            names.extend(f"{name}.delta.{joint}" for joint in robot.spec.joints)
+            names.append(f"{name}.gripper")
+        return names
+
+    def _get_obs(self) -> np.ndarray:
+        parts: list[np.ndarray] = []
+        for robot in self.robots.values():
+            position, _, quaternion = robot.tcp_pose()
+            parts.extend(
+                [
+                    robot.qpos,
+                    robot.qvel,
+                    position,
+                    quaternion,
+                    np.array([robot.gripper_opening]),
+                ]
+            )
+        parts.append(self.task.observation())
+        return np.concatenate(parts).astype(np.float32)
+
+    def _has_task_contact(self) -> bool:
+        object_geoms = self.task.object_geom_ids
+        finger_geoms = set().union(
+            *(robot.finger_geom_ids() for robot in self.robots.values())
+        )
+        for contact in self.data.contact[: self.data.ncon]:
+            pair = {int(contact.geom1), int(contact.geom2)}
+            if pair & object_geoms and pair & finger_geoms:
+                return True
+        return False
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        super().reset(seed=seed)
+        mujoco.mj_resetData(self.model, self.data)
+        for robot in self.robots.values():
+            robot.set_home()
+        self.task.reset(self.np_random)
+        mujoco.mj_forward(self.model, self.data)
+        for _ in range(self.settle_steps):
+            mujoco.mj_step(self.model, self.data)
+        self.task.begin_episode()
+        self._step_count = 0
+        return self._get_obs(), {"step": 0}
+
+    def step(
+        self, action: np.ndarray
+    ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
+        action = np.asarray(action, dtype=np.float32)
+        if action.shape != self.action_space.shape:
+            raise ValueError(
+                f"expected action shape {self.action_space.shape}, got {action.shape}"
+            )
+        if not self.action_space.contains(action):
+            raise ValueError("action must be finite and lie in [-1, 1]")
+        for name, robot in self.robots.items():
+            self.action_adapters[name].apply(action[self._action_slices[name]])
+        for _ in range(self.frame_skip):
+            mujoco.mj_step(self.model, self.data)
+        self._step_count += 1
+        result = self.task.update(
+            contact=self._has_task_contact(),
+            step_count=self._step_count,
+            robots=self.robots,
+        )
+        truncated = self._step_count >= self.max_steps and not result.terminated
+        info = dict(result.info)
+        info.setdefault("step", self._step_count)
+        return (
+            self._get_obs(),
+            float(result.reward),
+            bool(result.terminated),
+            bool(truncated),
+            info,
+        )
+
+    def contact_forces(self) -> np.ndarray:
+        """Return per-contact world-frame force/torque vectors, shape (ncon, 6)."""
+
+        result = np.zeros((self.data.ncon, 6), dtype=np.float64)
+        for index, contact in enumerate(self.data.contact[: self.data.ncon]):
+            frame = contact.frame.reshape(3, 3)
+            local_force = np.zeros(6)
+            mujoco.mj_contactForce(self.model, self.data, index, local_force)
+            result[index, :3] = frame.T @ local_force[:3]
+            result[index, 3:] = frame.T @ local_force[3:]
+        return result
+
+    def render(self) -> np.ndarray | None:
+        if self.render_mode == "rgb_array":
+            if self._renderer is None:
+                self._renderer = mujoco.Renderer(
+                    self.model, height=self.render_size[0], width=self.render_size[1]
+                )
+            if self.camera_name is None:
+                self._renderer.update_scene(self.data)
+            else:
+                self._renderer.update_scene(self.data, camera=self.camera_name)
+            return self._renderer.render()
+        if self.render_mode == "human":
+            if self._viewer is None:
+                from mujoco import viewer
+
+                self._viewer = viewer.launch_passive(self.model, self.data)
+            self._viewer.sync()
+            return None
+        return None
+
+    def close(self) -> None:
+        if self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
+        if self._viewer is not None:
+            self._viewer.close()
+            self._viewer = None

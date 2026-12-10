@@ -1,0 +1,47 @@
+[workspace]
+name = "mujoco-multiarm"
+version = "0.1.0"
+description = "Modular multi-arm MuJoCo simulation platform"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+gymnasium = ">=1.0,<2"
+h5py = ">=3.10,<4"
+mujoco = ">=3.3,<4"
+numpy = ">=1.26,<2.3"
+pyyaml = ">=6,<7"
+
+[pypi-dependencies]
+mujoco-multiarm = { path = ".", editable = true }
+mujoco-menagerie = "==2026.9.0"
+
+[feature.test.dependencies]
+pytest = ">=8,<10"
+ruff = ">=0.6,<1"
+
+[feature.lerobot.dependencies]
+fsspec = "==2026.2.0"
+
+[feature.lerobot.pypi-dependencies]
+lerobot = { version = ">=0.7,<1", extras = ["dataset"] }
+datasets = "==4.8.0"
+pyarrow = "==21.0.0"
+pandas = "==2.3.3"
+fsspec = "==2026.2.0"
+
+[environments]
+default = { features = ["test"], solve-group = "default" }
+test = { features = ["test"], solve-group = "default" }
+lerobot = { features = ["lerobot"], solve-group = "lerobot" }
+
+[tasks]
+test = { cmd = "pytest -q", env = { MUJOCO_GL = "egl" } }
+lint = { cmd = "ruff check src tests scripts" }
+format = { cmd = "ruff format src tests scripts" }
+view = { cmd = "python scripts/view_scene.py", env = { MUJOCO_GL = "glfw" } }
+smoke = { cmd = "python scripts/run_expert.py --robot yam --task peg_insert --episodes 1 --no-render" }
+demo = { cmd = "python scripts/run_expert.py --robot yam --task peg_insert --episodes 1 --no-render" }
+collect = { cmd = "python scripts/collect_demos.py --robot yam --task peg_insert --episodes 1 --output data/demos.hdf5" }
+evaluate = { cmd = "python scripts/evaluate.py --robot yam --task peg_insert --episodes 1 --policy expert" }
