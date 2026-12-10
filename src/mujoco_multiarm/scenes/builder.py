@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 import mujoco
+import numpy as np
 
 from ..robots import RobotInstance, RobotSpec
 
@@ -26,23 +27,73 @@ class SceneBuilder:
         timestep: float = 0.002,
         gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
         add_ground: bool = True,
-        noslip_iterations: int = 0,
+        noslip_iterations: int | None = None,
+        impratio: float | None = None,
+        integrator: str = "implicitfast",
     ) -> None:
+        if timestep <= 0.0:
+            raise ValueError("timestep must be positive")
+        if noslip_iterations is not None and noslip_iterations < 0:
+            raise ValueError("noslip_iterations must be non-negative")
+        if impratio is not None and impratio <= 0.0:
+            raise ValueError("impratio must be positive")
         gravity_text = f"{gravity[0]} {gravity[1]} {gravity[2]}"
+        noslip_text = (
+            ""
+            if noslip_iterations is None
+            else f'noslip_iterations="{noslip_iterations}"'
+        )
+        impratio_text = "" if impratio is None else f'impratio="{impratio}"'
         self.spec = mujoco.MjSpec.from_string(
             f"""
             <mujoco>
               <option timestep="{timestep}" gravity="{gravity_text}"
-                      integrator="implicitfast"
-                      noslip_iterations="{noslip_iterations}" impratio="1"/>
+                      integrator="{integrator}" {noslip_text} {impratio_text}/>
             </mujoco>
             """
         )
+        self._scene_options = {
+            "timestep": float(timestep),
+            "gravity": tuple(float(value) for value in gravity),
+            "integrator": integrator,
+        }
+        if noslip_iterations is not None:
+            self._scene_options["noslip_iterations"] = int(noslip_iterations)
+        if impratio is not None:
+            self._scene_options["impratio"] = float(impratio)
+        self._metadata_options: dict[str, object] = {}
         self._placements: list[RobotPlacement] = []
         self._names: set[str] = set()
         self._ground_geom = None
+        self._ground_overrides: dict[str, object] = {}
+        self._ground_explicit: set[str] = set()
         if add_ground:
             self.add_ground()
+
+    def _apply_scene_options(self) -> None:
+        """Reassert explicit scene settings after all MjSpec attachments."""
+
+        option = self.spec.option
+        option.timestep = float(self._scene_options["timestep"])
+        option.gravity[:] = self._scene_options["gravity"]
+        integrator_name = str(self._scene_options["integrator"]).upper()
+        option.integrator = getattr(mujoco.mjtIntegrator, f"mjINT_{integrator_name}")
+        for name in ("noslip_iterations", "impratio"):
+            if name in self._scene_options:
+                setattr(option, name, self._scene_options[name])
+            elif name in self._metadata_options:
+                setattr(option, name, self._metadata_options[name])
+        if "cone" in self._metadata_options:
+            option.cone = self._metadata_options["cone"]
+
+    def _merge_metadata_option(self, name: str, value: object, robot_name: str) -> None:
+        previous = self._metadata_options.get(name)
+        if previous is not None and previous != value:
+            raise ValueError(
+                f"conflicting {name} metadata from {robot_name}; set it explicitly "
+                "on SceneBuilder"
+            )
+        self._metadata_options[name] = value
 
     def _unique(self, name: str) -> str:
         if name in self._names:
@@ -65,6 +116,7 @@ class SceneBuilder:
         *,
         name: str | None = None,
         base_pose: Iterable[float] | None = None,
+        wrist_camera: bool = True,
     ) -> str:
         instance_name = self._unique(name or robot.name)
         pose = tuple(base_pose if base_pose is not None else robot.base_pose)
@@ -72,22 +124,123 @@ class SceneBuilder:
             raise ValueError("base_pose must be [x, y, z, qw, qx, qy, qz]")
         robot_spec = self._load_robot_spec(robot)
         if robot.metadata.get("contact_cone") == "elliptic":
-            self.spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+            self._merge_metadata_option(
+                "cone", mujoco.mjtCone.mjCONE_ELLIPTIC, instance_name
+            )
         if "impratio" in robot.metadata:
-            self.spec.option.impratio = float(robot.metadata["impratio"])
+            self._merge_metadata_option(
+                "impratio", float(robot.metadata["impratio"]), instance_name
+            )
         if "noslip_iterations" in robot.metadata:
-            self.spec.option.noslip_iterations = int(
-                robot.metadata["noslip_iterations"]
+            self._merge_metadata_option(
+                "noslip_iterations",
+                int(robot.metadata["noslip_iterations"]),
+                instance_name,
             )
         if self._ground_geom is not None:
-            if "ground_solref" in robot.metadata:
-                self._ground_geom.solref = list(robot.metadata["ground_solref"])
-            if "ground_solimp" in robot.metadata:
-                self._ground_geom.solimp = list(robot.metadata["ground_solimp"])
-            if "ground_friction" in robot.metadata:
-                self._ground_geom.friction = list(robot.metadata["ground_friction"])
-            if "ground_condim" in robot.metadata:
-                self._ground_geom.condim = int(robot.metadata["ground_condim"])
+            ground_values = {
+                "solref": robot.metadata.get("ground_solref"),
+                "solimp": robot.metadata.get("ground_solimp"),
+                "friction": robot.metadata.get("ground_friction"),
+                "condim": robot.metadata.get("ground_condim"),
+            }
+            for attribute, value in ground_values.items():
+                if value is None or attribute in self._ground_explicit:
+                    continue
+                previous = self._ground_overrides.get(attribute)
+                normalized = int(value) if attribute == "condim" else list(value)
+                if previous is not None and previous != normalized:
+                    raise ValueError(
+                        f"conflicting ground_{attribute} metadata from "
+                        f"{instance_name}; set it explicitly with add_ground()"
+                    )
+                self._ground_overrides[attribute] = normalized
+                setattr(self._ground_geom, attribute, normalized)
+        self._apply_scene_options()
+        for option_name in (
+            "timestep",
+            "gravity",
+            "integrator",
+            "noslip_iterations",
+            "impratio",
+            "cone",
+        ):
+            setattr(
+                robot_spec.option,
+                option_name,
+                getattr(self.spec.option, option_name),
+            )
+        if wrist_camera:
+            tcp = robot.tcp
+            camera_config = robot.metadata.get("wrist_camera", {})
+            if not isinstance(camera_config, dict):
+                raise ValueError(
+                    f"{robot.name}: wrist_camera metadata must be a mapping"
+                )
+            body_name = camera_config.get("body")
+            if body_name:
+                camera_body = robot_spec.body(str(body_name))
+            elif tcp.frame_type == "site":
+                site = next(item for item in robot_spec.sites if item.name == tcp.name)
+                camera_body = site.parent
+            else:
+                camera_body = robot_spec.body(tcp.name)
+
+            if "position" in camera_config or "target" in camera_config:
+                if "position" not in camera_config or "target" not in camera_config:
+                    raise ValueError(
+                        f"{robot.name}: wrist_camera needs both position and target"
+                    )
+                camera_pos = np.asarray(camera_config["position"], dtype=np.float64)
+                camera_target = np.asarray(camera_config["target"], dtype=np.float64)
+                up_hint = np.asarray(
+                    camera_config.get("up", [0.0, 1.0, 0.0]), dtype=np.float64
+                )
+            else:
+                if tcp.frame_type == "site":
+                    site = next(
+                        item for item in robot_spec.sites if item.name == tcp.name
+                    )
+                    frame_quat = np.asarray(site.quat, dtype=np.float64)
+                    frame_pos = np.asarray(site.pos, dtype=np.float64)
+                else:
+                    frame_quat = np.array([1.0, 0.0, 0.0, 0.0])
+                    frame_pos = np.zeros(3)
+                frame_rot = np.zeros(9)
+                mujoco.mju_quat2Mat(frame_rot, frame_quat)
+                frame_rot = frame_rot.reshape(3, 3)
+                offset_rot = np.zeros(9)
+                mujoco.mju_quat2Mat(offset_rot, np.asarray(tcp.quaternion))
+                tcp_rot = frame_rot @ offset_rot.reshape(3, 3)
+                tcp_pos = frame_pos + frame_rot @ np.asarray(tcp.position)
+                camera_pos = tcp_pos + tcp_rot @ np.array([0.09, 0.07, -0.08])
+                camera_target = tcp_pos + tcp_rot @ np.array([0.0, 0.0, 0.04])
+                up_hint = tcp_rot @ np.array([0.0, 1.0, 0.0])
+            if camera_pos.shape != (3,) or camera_target.shape != (3,):
+                raise ValueError(f"{robot.name}: wrist_camera vectors need 3 values")
+            forward = camera_target - camera_pos
+            if np.linalg.norm(forward) <= 1e-9:
+                raise ValueError(
+                    f"{robot.name}: wrist_camera target must differ from position"
+                )
+            forward /= np.linalg.norm(forward)
+            camera_z = -forward
+            camera_x = np.cross(up_hint, camera_z)
+            if np.linalg.norm(camera_x) <= 1e-9:
+                raise ValueError(
+                    f"{robot.name}: wrist_camera up vector is parallel to view"
+                )
+            camera_x /= np.linalg.norm(camera_x)
+            camera_y = np.cross(camera_z, camera_x)
+            camera_rot = np.column_stack([camera_x, camera_y, camera_z])
+            camera_quat = np.zeros(4)
+            mujoco.mju_mat2Quat(camera_quat, camera_rot.reshape(-1))
+            camera_body.add_camera(
+                name="wrist_cam",
+                pos=camera_pos.tolist(),
+                quat=camera_quat.tolist(),
+                fovy=float(camera_config.get("fovy", 65.0)),
+            )
         frame = self.spec.worldbody.add_frame()
         frame.name = f"{instance_name}_base"
         frame.pos = list(pose[:3])
@@ -112,14 +265,19 @@ class SceneBuilder:
         geom.size = [size, size, 0.1]
         geom.pos = [0.0, 0.0, -0.04]
         geom.rgba = [0.95, 0.96, 0.97, 1.0]
-        if solref is not None:
-            geom.solref = solref
-        if solimp is not None:
-            geom.solimp = solimp
-        if friction is not None:
-            geom.friction = friction
-        if condim is not None:
-            geom.condim = condim
+        explicit = {
+            "solref": solref,
+            "solimp": solimp,
+            "friction": friction,
+            "condim": condim,
+        }
+        for attribute, value in explicit.items():
+            if value is None:
+                continue
+            normalized = int(value) if attribute == "condim" else list(value)
+            setattr(geom, attribute, normalized)
+            self._ground_overrides[attribute] = normalized
+            self._ground_explicit.add(attribute)
         self._ground_geom = geom
 
     def add_light(
@@ -283,6 +441,7 @@ class SceneBuilder:
         return name
 
     def compile(self) -> tuple[mujoco.MjModel, mujoco.MjData, dict[str, RobotInstance]]:
+        self._apply_scene_options()
         model = self.spec.compile()
         data = mujoco.MjData(model)
         robots = {

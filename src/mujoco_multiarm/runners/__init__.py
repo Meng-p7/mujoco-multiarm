@@ -1,7 +1,7 @@
 """Execution, evaluation, and data collection tools."""
 
 from .data import HDF5Writer, read_episodes, write_episodes
-from .episode import EpisodeRecord, run_episode
+from .episode import EpisodeRecord, replay_episode, run_episode
 from .evaluation import evaluate
 from .factory import make_env
 from .policies import (
@@ -12,6 +12,7 @@ from .policies import (
     PolicyRegistry,
     RandomPolicy,
     TorchPolicy,
+    load_policy,
 )
 
 __all__ = [
@@ -25,8 +26,10 @@ __all__ = [
     "RandomPolicy",
     "TorchPolicy",
     "evaluate",
+    "load_policy",
     "make_env",
     "read_episodes",
+    "replay_episode",
     "run_episode",
     "write_episodes",
 ]

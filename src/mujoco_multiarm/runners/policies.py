@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
+from importlib import import_module
 from typing import Protocol, runtime_checkable
 
 import numpy as np
@@ -145,3 +146,24 @@ class PolicyRegistry:
         if name not in self._factories:
             raise KeyError(f"policy {name!r} is not registered")
         return self._factories[name](**kwargs)
+
+
+def load_policy(name: str, env, *, seed: int = 0) -> Policy:
+    """Create a built-in policy or load ``module:factory(env)``."""
+
+    if name == "random":
+        return RandomPolicy(seed=seed)
+    if name == "expert":
+        from .cli import expert_from_env
+
+        return ExpertPolicy(expert_from_env(env))
+    if ":" not in name:
+        raise ValueError(
+            f"unknown policy {name!r}; use random, expert, or module:factory"
+        )
+    module_name, factory_name = name.split(":", 1)
+    factory = getattr(import_module(module_name), factory_name)
+    policy = factory(env)
+    if not isinstance(policy, Policy):
+        raise TypeError("policy factory must return an object with reset() and act()")
+    return policy

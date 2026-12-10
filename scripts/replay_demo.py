@@ -7,6 +7,7 @@ import argparse
 
 from mujoco_multiarm.runners.cli import add_common_arguments, env_from_args
 from mujoco_multiarm.runners.data import read_episodes
+from mujoco_multiarm.runners.episode import replay_episode
 
 
 def main() -> None:
@@ -21,15 +22,14 @@ def main() -> None:
     record = episodes[args.episode]
     env = env_from_args(args)
     try:
-        env.reset(seed=args.seed)
-        for index, action in enumerate(record.actions):
-            env.step(action)
-            if args.render:
-                env.render()
+        replayed = replay_episode(env, record, render=args.render, seed=args.seed)
         print(
-            f"replayed episode {args.episode}: {record.outcome}, "
-            f"steps={record.steps}, final_info={record.final_info or record.infos[-1]}"
+            f"replayed episode {args.episode}: recorded={record.outcome}, "
+            f"actual={replayed.outcome}, steps={replayed.steps}, "
+            f"final_info={replayed.final_info}"
         )
+        if replayed.success != record.success:
+            raise SystemExit("replay outcome differs from the recorded episode")
     finally:
         env.close()
 

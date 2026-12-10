@@ -48,21 +48,10 @@
 任务独立实现：
 
 - `PegInHoleTask`：严格横向/纵向/竖直插入判据、掉落/倾倒终止。
-- `PickPlaceTask`：抬升、目标 xy/z、释放稳定步数独立判定成功。
+- `PickPlaceTask`：真实接触、抓取中抬升、目标 xy/z、释放稳定步数独立判定成功。
+- `HandoffTask`：两臂依次在共享交接区完成真实抓取和抬升，最终稳定放置才成功。
 
-Gymnasium Wrapper：
-
-- `ActionDelayWrapper`：固定步数动作延迟。
-- `ObservationNoiseWrapper`：可种子化高斯观测噪声。
-- `DomainRandomizationWrapper`：摩擦、阻尼、质量/惯量随机化。
-
-Wrapper 可按需要组合，例如：
-
-```python
-env = DomainRandomizationWrapper(env)
-env = ActionDelayWrapper(env, delay_steps=2)
-env = ObservationNoiseWrapper(env, noise_std=0.001)
-```
+环境层保持标准 Gymnasium 语义，任务与机器人解耦。
 
 ## 4. Controllers：底层控制
 
@@ -79,10 +68,12 @@ env = ObservationNoiseWrapper(env, noise_std=0.001)
 - `Policy` 协议：`reset()` + `act()`。
 - `RandomPolicy`、`ExpertPolicy`、`CallablePolicy`、`ChunkedPolicy`、
   `TorchPolicy`、`PolicyRegistry`。
-- `run_episode()`：统一回合循环与轨迹记录。
+- `run_episode()`：统一回合循环与轨迹记录，可同步采集多相机 RGB 和时间戳。
+- `replay_episode()`：按记录动作回放并返回实际产生的轨迹。
 - `evaluate()`：成功率、成功步数、失败类型汇总。
+- `load_policy()`：支持 `random`、`expert` 和 `module:factory(env)` 自定义策略。
 - `HDF5Writer`/`read_episodes()`：增量写入与往返读取。
-- `export_lerobot()`：延迟导入 LeRobot，写出 v3 数据集并调用 `finalize()`。
+- `export_lerobot()`：延迟导入 LeRobot，写出状态、动作、图像和仿真时间。
 
 ## 扩展新机器人
 
@@ -114,5 +105,6 @@ PY
 
 - 平台只做纯仿真，不连接 ROS 2、MoveIt、SocketCAN 或真实硬件。
 - ACT/PPO 只定义策略与数据接口，不捆绑训练循环。
-- 当前脚本专家对 YAM 插销和 Franka 抓取放置做了完整成功回归；其他机器人/任务
-  组合保证环境、IK 与控制器可运行，但不宣称同等专家成功率。
+- 完整专家成功回归覆盖 YAM Peg-in-Hole、Piper/Franka Pick-and-Place，
+  以及 YAM + Piper 异构双臂交接；其他组合保证环境、IK 与控制器可运行，
+  不宣称同等专家成功率。

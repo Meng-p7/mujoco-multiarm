@@ -15,11 +15,16 @@ to LeRobot only when the optional LeRobot feature is installed.
     terminated    bool    [T]
     truncated     bool    [T]
     infos         UTF-8 JSON strings [T]
+    timestamps    float64 [T+1]  simulation time aligned with observations
+    images/<camera> uint8 [T+1, H, W, 3]  optional RGB frames
 ```
 
-Root attributes contain `format_version`, `metadata`, `observation_names`, and
-`action_names`. Episode attributes contain `steps`, `success`, `outcome`, and
-per-episode `metadata`.
+Root attributes contain `format_version`（当前为 2）、`metadata`、
+`observation_names` 和 `action_names`。Episode attributes 包含 `steps`、
+`success`、`outcome`、`final_info` 和 per-episode `metadata`。
+
+`observations[t]`、`actions[t]`、`images[t]` 和 `timestamps[t]` 对应同一控制步：
+观测是执行动作前的状态，动作由该状态产生。最后一个观测对应终止或截断状态。
 
 Read episodes programmatically with:
 
@@ -35,12 +40,13 @@ print(episodes[0].steps, episodes[0].success)
 ```bash
 pixi run collect --episodes 10 --output data/yam_peg.hdf5
 pixi run python scripts/collect_demos.py \
-  --robot franka --task pick_place --episodes 10 \
-  --output data/franka_pick.hdf5
+  --robot piper --task pick_place --episodes 10 \
+  --output data/piper_pick.hdf5 --record-images
 ```
 
-By default only successful expert episodes are kept. Use `--keep-failures` to
-retain failure trajectories for recovery or contrastive learning.
+默认只保留成功专家回合。使用 `--keep-failures` 保留失败轨迹。
+`--record-images` 记录所有固定和腕部相机；也可重复 `--camera <name>` 选择相机。
+图像尺寸由 `--image-height` 和 `--image-width` 控制。
 
 ## LeRobot export
 
@@ -58,9 +64,9 @@ pixi run -e lerobot python scripts/export_lerobot.py \
   --fps 25
 ```
 
-The exporter writes `observation.state` and `action` features, calls
-`save_episode()` for every trajectory, and always calls `finalize()` before
-returning. `--push-to-hub` is explicit and opt-in.
+Exporter 写入 `observation.state`、`action`、每路 `observation.images.*` 和
+`simulation_time`。每个轨迹调用 `save_episode()`，返回前始终调用 `finalize()`。
+`--push-to-hub` 为显式可选操作。图像以 `use_videos=False` 保存，避免额外视频编码依赖。
 
 ## Policy interface
 
@@ -69,4 +75,14 @@ Policies only need `reset(observation_space, action_space)` and `act(observation
 `TorchPolicy` adapter implement this contract. ACT-style action chunks can be
 wrapped with `ChunkedPolicy`; PPO or custom torch networks can be loaded with a
 caller-supplied `model_factory`. No training framework is imported by the core
-environment.
+environment。
+
+自定义策略可通过 `module:factory(env)` 加载：
+
+```bash
+pixi run python scripts/evaluate.py --robot piper --task pick_place \
+  --policy my_package.policies:create --episodes 3
+```
+
+轨迹回放 API 为 `replay_episode(env, record, seed=...)`，返回实际回放产生的
+`EpisodeRecord`；`scripts/replay_demo.py` 会比较记录与实际成功结果。

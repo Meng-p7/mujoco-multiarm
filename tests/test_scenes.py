@@ -48,6 +48,34 @@ def test_pick_place_scene_assets_are_namespaced_and_compile() -> None:
     assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "red_cube_geom") >= 0
 
 
+def test_explicit_scene_physics_overrides_robot_metadata() -> None:
+    builder = SceneBuilder(
+        timestep=0.001,
+        gravity=(0.0, 0.0, -3.5),
+        noslip_iterations=2,
+        impratio=2.0,
+        add_ground=False,
+    )
+    builder.add_ground(
+        solref=[0.003, 1.2],
+        solimp=[0.95, 0.99, 0.001, 0.5, 2.0],
+        friction=[0.7, 0.01, 0.001],
+        condim=3,
+    )
+    builder.add_robot(load_robot_spec("franka_panda"))
+    model, _, _ = builder.compile()
+
+    assert np.isclose(model.opt.timestep, 0.001)
+    assert np.allclose(model.opt.gravity, [0.0, 0.0, -3.5])
+    assert model.opt.noslip_iterations == 2
+    assert np.isclose(model.opt.impratio, 2.0)
+    floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    assert np.allclose(model.geom_solref[floor_id], [0.003, 1.2])
+    assert np.allclose(model.geom_solimp[floor_id], [0.95, 0.99, 0.001, 0.5, 2.0])
+    assert np.allclose(model.geom_friction[floor_id], [0.7, 0.01, 0.001])
+    assert model.geom_condim[floor_id] == 3
+
+
 def test_duplicate_scene_names_are_rejected() -> None:
     builder = SceneBuilder()
     builder.add_box("cube", (0.0, 0.0, 0.1))

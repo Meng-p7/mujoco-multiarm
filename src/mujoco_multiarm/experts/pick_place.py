@@ -26,7 +26,7 @@ class PickPlaceExpert:
     APPROACH_HEIGHT = 0.18
     PRE_GRASP_HEIGHT = 0.09
     TRANSPORT_HEIGHT = 0.18
-    POS_TOL = 0.010
+    POS_TOL = 0.012
     ROT_TOL = 0.15
     MAX_PHASE_STEPS = 100
 
@@ -38,23 +38,45 @@ class PickPlaceExpert:
         damping: float = 0.03,
         gain: float = 0.8,
         slow_gain: float = 0.30,
+        position_only: bool | None = None,
+        target_pos: tuple[float, float, float] | np.ndarray | None = None,
+        retreat_pos: tuple[float, float, float] | np.ndarray | None = None,
     ) -> None:
         self.env = env
         self.robot = env.robots[robot_name or next(iter(env.robots))]
         self.task = env.task
-        self.ik = DampedLeastSquaresIK(self.robot, damping=damping, posture_gain=0.02)
+        self._pinch_offset = self.robot.measure_pinch_offset()
+        self.ik = DampedLeastSquaresIK(
+            self.robot,
+            damping=damping,
+            posture_gain=0.02,
+            position_offset=self._pinch_offset,
+        )
         self.gain = gain
         self.slow_gain = slow_gain
+        self.position_only = (
+            bool(self.robot.spec.metadata.get("pick_place_position_only", False))
+            if position_only is None
+            else bool(position_only)
+        )
         self._scratch = mujoco.MjData(self.robot.model)
         self.last_status = "ok"
         self._desired_rot: np.ndarray | None = None
+        self._grasp_offset = np.zeros(3)
+        self._target_pos = target_pos
+        self._retreat_pos = retreat_pos
 
     def reset(self) -> None:
         mujoco.mj_forward(self.robot.model, self.robot.data)
         self._desired_rot = self.robot.tcp_pose()[1].copy()
         self._q_home = self.robot.qpos.copy()
         self._object_ref = self.robot.data.xpos[self.task.object_body_id].copy()
-        self._target_ref = self.robot.data.xpos[self.task.target_body_id].copy()
+        self._target_ref = (
+            self.robot.data.xpos[self.task.target_body_id].copy()
+            if self._target_pos is None
+            else np.asarray(self._target_pos, dtype=np.float64).copy()
+        )
+        self._grasp_offset = np.zeros(3)
         self._phase = 0
         self._phase_steps = 0
         self._settle_steps = 0
@@ -62,7 +84,7 @@ class PickPlaceExpert:
 
     def _target_for_phase(self) -> tuple[np.ndarray, float]:
         obj = self._object_ref
-        target = self._target_ref
+        target = self._target_ref - self._grasp_offset
         if self._phase == 0:
             return obj + np.array([0.0, 0.0, self.APPROACH_HEIGHT]), 1.0
         if self._phase == 1:
@@ -72,16 +94,24 @@ class PickPlaceExpert:
         if self._phase == 3:
             return obj.copy(), -1.0
         if self._phase == 4:
-            return obj + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]), -1.0
+            return (
+                obj + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]) - self._grasp_offset,
+                -1.0,
+            )
         if self._phase == 5:
             return target + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]), -1.0
         if self._phase == 6:
             return target.copy(), -1.0
         if self._phase == 7:
             return target.copy(), 1.0
+        retreat = (
+            target + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT])
+            if self._retreat_pos is None
+            else np.asarray(self._retreat_pos, dtype=np.float64)
+        )
         if self._phase == 8:
-            return target + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]), 1.0
-        return target + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]), 1.0
+            return retreat, 1.0
+        return retreat, 1.0
 
     def _advance_phase(self) -> None:
         self._phase = min(self._phase + 1, len(self.PHASE_NAMES) - 1)
@@ -92,6 +122,10 @@ class PickPlaceExpert:
         if step_idx == 0 or self._desired_rot is None:
             self.reset()
         assert self._desired_rot is not None
+        if self._phase in (5, 6):
+            pinch_pos, _, _ = self.ik._pose_and_jacobian(self.robot.data)
+            object_pos = self.robot.data.xpos[self.task.object_body_id]
+            self._grasp_offset = object_pos - pinch_pos
         target, gripper_command = self._target_for_phase()
 
         scratch = self._scratch
@@ -100,9 +134,10 @@ class PickPlaceExpert:
             self.robot.actuator_ids
         ]
         mujoco.mj_forward(self.robot.model, scratch)
+        target_rot = None if self.position_only else self._desired_rot
         dq = self.ik.solve(
             target,
-            self._desired_rot,
+            target_rot,
             data=scratch,
             q_reference=self._q_home,
             position_gain=1.0,
@@ -112,20 +147,24 @@ class PickPlaceExpert:
         scratch_pos, scratch_rot, _ = self.ik._pose_and_jacobian(scratch)
         actual_pos, actual_rot, _ = self.ik._pose_and_jacobian(self.robot.data)
         pos_error = float(np.linalg.norm(target - scratch_pos))
-        rot_error = float(
-            np.linalg.norm(rotation_error(scratch_rot, self._desired_rot))
+        rot_error = (
+            0.0
+            if self.position_only
+            else float(np.linalg.norm(rotation_error(scratch_rot, self._desired_rot)))
         )
         actual_error = float(np.linalg.norm(target - actual_pos))
 
         self._phase_steps += 1
         if self._phase == 3:
-            if self._phase_steps >= 25:
+            if self._phase_steps >= 60:
+                object_pos = self.robot.data.xpos[self.task.object_body_id]
+                self._grasp_offset = object_pos - actual_pos
                 self._advance_phase()
         elif self._phase == 7:
             if self._phase_steps >= 20:
                 self._advance_phase()
         elif self._phase in (2, 6):
-            if pos_error < 0.008 and actual_error < 0.015:
+            if pos_error < self.POS_TOL and actual_error < 0.020:
                 self._settle_steps += 1
                 if self._settle_steps >= 3:
                     self._advance_phase()

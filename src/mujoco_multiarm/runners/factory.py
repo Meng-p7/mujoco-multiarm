@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..envs import BaseManipulationEnv, PegInHoleTask, PickPlaceTask
+from ..envs import BaseManipulationEnv, HandoffTask, PegInHoleTask, PickPlaceTask
 from ..robots import load_robot_spec
 from ..scenes import SceneBuilder
 
@@ -19,6 +19,8 @@ _TASK_ALIASES = {
     "peg_in_hole": "peg_insert",
     "pick": "pick_place",
     "pick_and_place": "pick_place",
+    "handoff": "handoff",
+    "bimanual_handoff": "handoff",
 }
 
 
@@ -52,7 +54,12 @@ def make_env(
     for index, raw_name in enumerate(robot_names):
         name = canonical_robot(raw_name)
         spec = load_robot_spec(name)
-        if len(robot_names) == 1:
+        if task_name == "handoff":
+            instance_name = name
+            base_pose = list(spec.base_pose)
+            if index == 0:
+                base_pose[1] += 0.35
+        elif len(robot_names) == 1:
             instance_name = name
             base_pose = None
         else:
@@ -61,18 +68,39 @@ def make_env(
             base_pose[1] += (index - (len(robot_names) - 1) / 2.0) * 0.7
         builder.add_robot(spec, name=instance_name, base_pose=base_pose)
     if add_camera:
-        builder.add_camera()
+        builder.add_camera(
+            pos=(0.35, 0.0, 0.80) if task_name == "handoff" else (0.35, 0.0, 0.75)
+        )
 
-    if task_name == "peg_insert":
+    if task_name == "handoff":
+        if len(robot_names) != 2:
+            raise ValueError("handoff requires exactly two robots")
+        manipulation = HandoffTask(builder)
+        default_steps = 700
+        default_settle = 500
+    elif task_name == "peg_insert":
         manipulation = PegInHoleTask(builder)
         default_steps = 250
         default_settle = 0
     elif task_name == "pick_place":
-        manipulation = PickPlaceTask(builder, randomize_objects=randomize_objects)
+        object_size = (
+            (0.02, 0.02, 0.02)
+            if len(robot_names) == 1 and canonical_robot(robot_names[0]) == "piper"
+            else (0.04, 0.04, 0.04)
+        )
+        manipulation = PickPlaceTask(
+            builder,
+            object_pos=(0.4, 0.0, 2.0 * object_size[2]),
+            target_pos=(0.5, -0.15, object_size[2]),
+            object_size=object_size,
+            randomize_objects=randomize_objects,
+        )
         default_steps = 500
         default_settle = 500
     else:
-        raise ValueError(f"unknown task {task!r}; choose peg_insert or pick_place")
+        raise ValueError(
+            f"unknown task {task!r}; choose peg_insert, pick_place, or handoff"
+        )
 
     return BaseManipulationEnv(
         builder,

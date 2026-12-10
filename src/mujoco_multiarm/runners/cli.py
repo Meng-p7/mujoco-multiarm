@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 
-from ..envs import PegInHoleTask
-from ..experts import PegInsertExpert, PickPlaceExpert
+from ..envs import HandoffTask, PegInHoleTask
+from ..experts import HandoffExpert, PegInsertExpert, PickPlaceExpert
 from .factory import make_env
 
 
@@ -15,7 +15,11 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> None:
         action="append",
         help="robot name or alias; repeat for multi-arm scenes (default: yam)",
     )
-    parser.add_argument("--task", default="peg_insert", help="peg_insert or pick_place")
+    parser.add_argument(
+        "--task",
+        default="peg_insert",
+        help="peg_insert, pick_place, or handoff (two robots)",
+    )
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--frame-skip", type=int, default=10)
@@ -41,4 +45,6 @@ def env_from_args(args: argparse.Namespace):
 def expert_from_env(env):
     if isinstance(env.task, PegInHoleTask):
         return PegInsertExpert(env)
+    if isinstance(env.task, HandoffTask):
+        return HandoffExpert(env)
     return PickPlaceExpert(env)

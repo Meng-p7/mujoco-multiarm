@@ -3,10 +3,7 @@ import numpy as np
 import pytest
 
 from mujoco_multiarm.envs import (
-    ActionDelayWrapper,
     BaseManipulationEnv,
-    DomainRandomizationWrapper,
-    ObservationNoiseWrapper,
     PegInHoleTask,
     PickPlaceTask,
 )
@@ -110,35 +107,45 @@ def test_multiarm_env_splits_actions() -> None:
     env.close()
 
 
-def test_action_delay_wrapper_uses_initial_zero_action() -> None:
-    env = ActionDelayWrapper(make_yam_env(), delay_steps=1)
-    env.reset(seed=0)
-    before = env.unwrapped.robots["i2rt_yam"].ctrl.copy()
-    env.step(np.ones(env.action_space.shape, dtype=np.float32))
-    assert np.allclose(env.unwrapped.robots["i2rt_yam"].ctrl, before)
-    env.close()
+def test_pick_place_requires_contact_lift_and_stable_release() -> None:
+    env = make_franka_env()
+    try:
+        env.reset(seed=0)
+        task = env.task
+        robot = env.robots["franka_panda"]
+        task.begin_episode()
+        qadr = int(env.model.jnt_qposadr[task.object_joint_id])
+        target = env.data.xpos[task.target_body_id].copy()
 
+        env.data.qpos[qadr : qadr + 3] = target + [0.0, 0.0, 0.12]
+        robot.set_gripper(1.0)
+        env.step(np.zeros(env.action_space.shape, dtype=np.float32))
+        env.data.qpos[qadr : qadr + 3] = target
+        for _ in range(task.release_grace_steps + 2):
+            result = task.update(contact=False, step_count=1, robots=env.robots)
+        assert not result.terminated
+        assert not result.info["ever_contact"]
 
-def test_observation_noise_wrapper_is_seeded() -> None:
-    plain = make_yam_env()
-    noisy = ObservationNoiseWrapper(make_yam_env(), noise_std=0.01)
-    plain_obs, _ = plain.reset(seed=3)
-    noisy_obs, _ = noisy.reset(seed=3)
-    assert not np.allclose(plain_obs, noisy_obs)
-    assert np.all(np.isfinite(noisy_obs))
-    plain.close()
-    noisy.close()
-
-
-def test_domain_randomization_changes_physics_deterministically() -> None:
-    env = DomainRandomizationWrapper(make_yam_env(), friction_range=(1.0, 1.0))
-    env.reset(seed=0)
-    first = env.unwrapped.model.geom_friction.copy()
-    env.reset(seed=0)
-    second = env.unwrapped.model.geom_friction.copy()
-    assert np.allclose(first, second)
-    assert np.allclose(first[:, 0], 1.0)
-    env.close()
+        mujoco.mj_forward(env.model, env.data)
+        task.begin_episode()
+        robot.set_gripper(-1.0)
+        robot.data.qpos[robot.gripper_qpos_adr] = robot.spec.gripper.close_position
+        env.data.qpos[qadr : qadr + 3] = target + [0.0, 0.0, 0.15]
+        env.data.qvel[env.model.jnt_dofadr[task.object_joint_id] :][:6] = 0.0
+        mujoco.mj_forward(env.model, env.data)
+        grasped = task.update(contact=True, step_count=2, robots=env.robots)
+        assert grasped.info["lifted_while_grasped"]
+        env.data.qpos[qadr : qadr + 3] = target
+        env.data.qvel[env.model.jnt_dofadr[task.object_joint_id] :][:6] = 0.0
+        mujoco.mj_forward(env.model, env.data)
+        robot.set_gripper(1.0)
+        robot.data.qpos[robot.gripper_qpos_adr] = robot.spec.gripper.open_position
+        mujoco.mj_forward(env.model, env.data)
+        for step in range(task.release_grace_steps + 2):
+            result = task.update(contact=False, step_count=step + 3, robots=env.robots)
+        assert result.terminated and result.info["success"]
+    finally:
+        env.close()
 
 
 def test_headless_rgb_rendering() -> None:

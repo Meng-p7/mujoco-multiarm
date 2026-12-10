@@ -4,12 +4,13 @@ from gymnasium.spaces import Box
 
 from mujoco_multiarm.runners import make_env
 from mujoco_multiarm.runners.data import read_episodes, write_episodes
-from mujoco_multiarm.runners.episode import run_episode
+from mujoco_multiarm.runners.episode import replay_episode, run_episode
 from mujoco_multiarm.runners.evaluation import evaluate
 from mujoco_multiarm.runners.policies import (
     ChunkedPolicy,
     PolicyRegistry,
     RandomPolicy,
+    load_policy,
 )
 
 
@@ -48,6 +49,73 @@ def test_hdf5_roundtrip(tmp_path) -> None:
     assert np.allclose(loaded[0].actions, np.stack(record.actions))
     assert np.allclose(loaded[0].rewards, record.rewards)
     assert loaded[0].infos[-1]["step"] == 3
+
+
+def test_synchronized_images_and_timestamps_roundtrip(tmp_path) -> None:
+    env = make_env("piper", "peg_insert", max_steps=2, frame_skip=1)
+    try:
+        record = run_episode(
+            env,
+            RandomPolicy(seed=8),
+            seed=8,
+            cameras=env.camera_names(),
+            image_size=(32, 48),
+        )
+    finally:
+        env.close()
+    assert set(record.images) == {"overhead_cam", "piper_wrist_cam"}
+    assert len(record.timestamps) == len(record.observations) == 3
+    assert record.timestamps[1] > record.timestamps[0]
+    for frames in record.images.values():
+        assert len(frames) == 3
+        assert frames[0].shape == (32, 48, 3)
+        assert frames[0].dtype == np.uint8
+
+    path = tmp_path / "images.hdf5"
+    write_episodes(path, [record])
+    loaded = read_episodes(path)[0]
+    assert len(loaded.observations) == len(loaded.actions) + 1
+    assert np.allclose(loaded.timestamps, record.timestamps)
+    assert np.array_equal(
+        loaded.images["overhead_cam"][0], record.images["overhead_cam"][0]
+    )
+    assert loaded.final_info["step"] == 2
+
+
+def test_replay_reproduces_recorded_actions() -> None:
+    env = make_short_env()
+    try:
+        record = run_episode(env, RandomPolicy(seed=9), seed=9)
+    finally:
+        env.close()
+    replay_env = make_short_env()
+    try:
+        replayed = replay_episode(replay_env, record, seed=9)
+    finally:
+        replay_env.close()
+    assert replayed.steps == record.steps
+    assert np.allclose(replayed.actions, np.stack(record.actions))
+    assert np.allclose(replayed.observations, np.stack(record.observations))
+    assert replayed.outcome == record.outcome
+
+
+def test_load_policy_supports_builtin_and_custom_factory(tmp_path, monkeypatch) -> None:
+    env = make_short_env()
+    try:
+        assert isinstance(load_policy("random", env, seed=1), RandomPolicy)
+        module_path = tmp_path / "custom_policy.py"
+        module_path.write_text(
+            "from mujoco_multiarm.runners.policies import RandomPolicy\n"
+            "def create(env):\n"
+            "    return RandomPolicy(seed=3)\n",
+            encoding="utf-8",
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        policy = load_policy("custom_policy:create", env)
+        policy.reset(env.observation_space, env.action_space)
+        assert policy.act(env.reset(seed=0)[0]).shape == env.action_space.shape
+    finally:
+        env.close()
 
 
 def test_evaluate_summary_with_random_policy() -> None:
@@ -89,7 +157,13 @@ def test_lerobot_export_writes_dataset(tmp_path) -> None:
 
     env = make_short_env()
     try:
-        record = run_episode(env, RandomPolicy(seed=7), seed=7)
+        record = run_episode(
+            env,
+            RandomPolicy(seed=7),
+            seed=7,
+            cameras=env.camera_names(),
+            image_size=(32, 48),
+        )
     finally:
         env.close()
     source = tmp_path / "episodes.hdf5"
@@ -103,3 +177,7 @@ def test_lerobot_export_writes_dataset(tmp_path) -> None:
     )
     assert dataset.num_episodes == 1
     assert (root / "meta" / "info.json").is_file()
+    features = dataset.meta.features
+    assert "observation.images.overhead_cam" in features
+    assert "observation.images.i2rt_yam_wrist_cam" in features
+    assert "simulation_time" in features

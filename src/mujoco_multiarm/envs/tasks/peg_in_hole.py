@@ -69,7 +69,14 @@ class PegInHoleTask(ManipulationTask):
         self.data.qpos[qadr + 3 : qadr + 7] = [1.0, 0.0, 0.0, 0.0]
         self.data.qvel[self.model.jnt_dofadr[self.peg_joint_id] :][:6] = 0.0
 
-    def update(self, *, contact: bool, step_count: int, robots=None) -> TaskResult:
+    def update(
+        self,
+        *,
+        contact: bool,
+        step_count: int,
+        robots=None,
+        contact_count: int = 0,
+    ) -> TaskResult:
         peg_tip = self.data.site_xpos[self.peg_tip_id]
         socket = self.data.site_xpos[self.socket_id]
         peg_pos = self.data.xpos[self.peg_body_id]

@@ -105,6 +105,11 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
             names.append(f"{name}.gripper")
         return names
 
+    def action_slice(self, robot_name: str) -> slice:
+        """Return the action slice for one robot instance."""
+
+        return self._action_slices[robot_name]
+
     def _get_obs(self) -> np.ndarray:
         parts: list[np.ndarray] = []
         for robot in self.robots.values():
@@ -121,16 +126,24 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         parts.append(self.task.observation())
         return np.concatenate(parts).astype(np.float32)
 
-    def _has_task_contact(self) -> bool:
+    def _task_contact_count(self) -> int:
+        """Count distinct finger bodies touching a task object."""
+
         object_geoms = self.task.object_geom_ids
         finger_geoms = set().union(
             *(robot.finger_geom_ids() for robot in self.robots.values())
         )
+        contacting: set[int] = set()
         for contact in self.data.contact[: self.data.ncon]:
-            pair = {int(contact.geom1), int(contact.geom2)}
-            if pair & object_geoms and pair & finger_geoms:
-                return True
-        return False
+            first, second = int(contact.geom1), int(contact.geom2)
+            if first in object_geoms and second in finger_geoms:
+                contacting.add(int(self.model.geom_bodyid[second]))
+            elif second in object_geoms and first in finger_geoms:
+                contacting.add(int(self.model.geom_bodyid[first]))
+        return len(contacting)
+
+    def _has_task_contact(self) -> bool:
+        return self._task_contact_count() > 0
 
     def reset(
         self,
@@ -165,8 +178,10 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
         self._step_count += 1
+        contact_count = self._task_contact_count()
         result = self.task.update(
-            contact=self._has_task_contact(),
+            contact=contact_count > 0,
+            contact_count=contact_count,
             step_count=self._step_count,
             robots=self.robots,
         )
@@ -193,17 +208,55 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
             result[index, 3:] = frame.T @ local_force[3:]
         return result
 
+    def camera_names(self) -> list[str]:
+        """Return all fixed and robot-mounted camera names."""
+
+        return [
+            self.model.camera(index).name
+            for index in range(self.model.ncam)
+        ]
+
+    def render_camera(
+        self,
+        camera_name: str,
+        height: int | None = None,
+        width: int | None = None,
+    ) -> np.ndarray:
+        """Render a named camera, independently of ``render_mode``."""
+
+        if camera_name not in self.camera_names():
+            raise ValueError(
+                f"unknown camera {camera_name!r}; choose from {self.camera_names()}"
+            )
+        height = self.render_size[0] if height is None else int(height)
+        width = self.render_size[1] if width is None else int(width)
+        if height <= 0 or width <= 0:
+            raise ValueError("render dimensions must be positive")
+        if (
+            self._renderer is None
+            or self._renderer.height != height
+            or self._renderer.width != width
+        ):
+            if self._renderer is not None:
+                self._renderer.close()
+            self._renderer = mujoco.Renderer(
+                self.model, height=height, width=width
+            )
+        self._renderer.update_scene(self.data, camera=camera_name)
+        return self._renderer.render()
+
     def render(self) -> np.ndarray | None:
         if self.render_mode == "rgb_array":
-            if self._renderer is None:
-                self._renderer = mujoco.Renderer(
-                    self.model, height=self.render_size[0], width=self.render_size[1]
-                )
             if self.camera_name is None:
+                if self._renderer is None:
+                    self._renderer = mujoco.Renderer(
+                        self.model,
+                        height=self.render_size[0],
+                        width=self.render_size[1],
+                    )
                 self._renderer.update_scene(self.data)
-            else:
-                self._renderer.update_scene(self.data, camera=self.camera_name)
-            return self._renderer.render()
+                return self._renderer.render()
+            return self.render_camera(self.camera_name)
         if self.render_mode == "human":
             if self._viewer is None:
                 from mujoco import viewer

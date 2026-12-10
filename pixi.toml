@@ -42,6 +42,8 @@ lint = { cmd = "ruff check src tests scripts" }
 format = { cmd = "ruff format src tests scripts" }
 view = { cmd = "python scripts/view_scene.py", env = { MUJOCO_GL = "glfw" } }
 smoke = { cmd = "python scripts/run_expert.py --robot yam --task peg_insert --episodes 1 --no-render" }
-demo = { cmd = "python scripts/run_expert.py --robot yam --task peg_insert --episodes 1 --no-render" }
+demo = { cmd = "python scripts/run_expert.py --robot piper --task pick_place --episodes 1 --no-render" }
+handoff = { cmd = "python scripts/run_expert.py --robot yam --robot piper --task handoff --episodes 1 --no-render" }
+console = { cmd = "python scripts/control_console.py", env = { MUJOCO_GL = "egl" } }
 collect = { cmd = "python scripts/collect_demos.py --robot yam --task peg_insert --episodes 1 --output data/demos.hdf5" }
 evaluate = { cmd = "python scripts/evaluate.py --robot yam --task peg_insert --episodes 1 --policy expert" }

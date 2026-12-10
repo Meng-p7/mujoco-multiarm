@@ -36,3 +36,7 @@ license: MIT; see assets/licenses/I2RT_YAM_LICENSE
 metadata:
   vendor: I2RT Robotics
   dof: 6
+  wrist_camera:
+    body: link_6
+    position: [0.08, 0.16, 0.16]
+    target: [0.0, 0.0, 0.17]

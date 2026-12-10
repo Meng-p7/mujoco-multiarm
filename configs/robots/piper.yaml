@@ -27,11 +27,20 @@ gripper:
 tcp:
   type: body
   name: link6
-  position: [0.0, 0.0, 0.19]
+  # Midpoint between the two finger pads in link6 coordinates.
+  position: [0.0, 0.0, 0.105]
 base_pose: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+physics:
+  # The stock 40 gain cannot overcome the finger linkage at the closed target.
+  gripper_kp: 200.0
 license: MIT; see assets/licenses/PIPER_MODEL_LICENSE
 metadata:
   vendor: AgileX Robotics
   dof: 6
   contact_cone: elliptic
   impratio: 10.0
+  pick_place_position_only: true
+  wrist_camera:
+    body: link6
+    position: [-0.09, 0.025, 0.07]
+    target: [0.0, 0.0, 0.145]

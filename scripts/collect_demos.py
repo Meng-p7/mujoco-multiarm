@@ -20,11 +20,24 @@ def main() -> None:
     add_common_arguments(parser)
     parser.add_argument("--output", required=True)
     parser.add_argument("--keep-failures", action="store_true")
+    parser.add_argument(
+        "--record-images",
+        action="store_true",
+        help="record RGB frames from all fixed and wrist cameras",
+    )
+    parser.add_argument(
+        "--camera",
+        action="append",
+        help="camera to record; repeat this option (implies --record-images)",
+    )
+    parser.add_argument("--image-height", type=int, default=240)
+    parser.add_argument("--image-width", type=int, default=320)
     args = parser.parse_args()
     if args.episodes <= 0:
         parser.error("--episodes must be positive")
 
     env = env_from_args(args)
+    cameras = args.camera or (env.camera_names() if args.record_images else None)
     kept = 0
     try:
         with HDF5Writer(
@@ -38,7 +51,12 @@ def main() -> None:
                     env,
                     ExpertPolicy(expert_from_env(env)),
                     seed=args.seed + episode,
-                    metadata={"episode": episode},
+                    metadata={
+                        "episode": episode,
+                        "control_dt": env.model.opt.timestep * env.frame_skip,
+                    },
+                    cameras=cameras,
+                    image_size=(args.image_height, args.image_width),
                 )
                 print(f"episode {episode}: {record.outcome}, steps={record.steps}")
                 if record.success or args.keep_failures:

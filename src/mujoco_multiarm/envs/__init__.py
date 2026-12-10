@@ -1,18 +1,11 @@
-"""Gymnasium environments, tasks, and physics wrappers."""
+"""Standard Gymnasium environments and manipulation tasks."""
 
 from .base import BaseManipulationEnv
-from .tasks import PegInHoleTask, PickPlaceTask
-from .wrappers import (
-    ActionDelayWrapper,
-    DomainRandomizationWrapper,
-    ObservationNoiseWrapper,
-)
+from .tasks import HandoffTask, PegInHoleTask, PickPlaceTask
 
 __all__ = [
-    "ActionDelayWrapper",
     "BaseManipulationEnv",
-    "DomainRandomizationWrapper",
-    "ObservationNoiseWrapper",
+    "HandoffTask",
     "PegInHoleTask",
     "PickPlaceTask",
 ]
