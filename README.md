@@ -13,7 +13,7 @@
   <img src="docs/assets/handoff.gif" width="720" alt="YAM 与 Piper 真实双臂交接仿真">
 </p>
 
-<p align="center"><em>真实运行：YAM + Piper 异构双臂交接，seed 0，306 步完成。</em></p>
+<p align="center"><em>真实运行：YAM + Piper 异构双臂交接，seed 0，307 步完成。</em></p>
 
 <p align="center">
   <a href="#项目介绍">项目介绍</a> ·
@@ -122,7 +122,7 @@ pixi run handoff
 YAM 先把物体送到中央交接区，Piper 再抓取并放置到另一侧。成功时会输出：
 
 ```text
-episode 0: success, steps=306
+episode 0: success, steps=307
 ```
 
 > 无桌面服务器：使用 `MUJOCO_GL=egl pixi run demo`。`--render` 和控制台需要可用的桌面/OpenGL 环境；控制台的无头冒烟命令见[验证记录](docs/TESTING.md)。
@@ -138,7 +138,7 @@ episode 0: success, steps=306
 | I2RT YAM | Peg-in-Hole | 142 步成功 |
 | AgileX Piper | Pick-and-Place | 124 步成功 |
 | Franka Panda | Pick-and-Place | 147 步成功 |
-| YAM + Piper | 异构双臂交接 | 306 步成功，两臂均真实接触、抓取和抬升 |
+| YAM + Piper | 异构双臂交接 | 307 步成功，两臂均真实接触、抓取和抬升 |
 
 三种机器人的两种单臂任务都通过 Gymnasium `reset/step` 回归。其他机器人/任务组合保证环境、IK 与控制器可运行，但不宣称同等专家成功率。
 

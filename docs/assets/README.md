@@ -2,7 +2,7 @@
 
 All visuals in this directory come from real runs of this repository.
 
-- `handoff.gif`: YAM + Piper `handoff` expert episode, seed 0, 306 successful steps.
+- `handoff.gif`: YAM + Piper `handoff` expert episode, seed 0, 307 successful steps.
 - `piper-pick-place.gif`: Piper `pick_place` expert episode, seed 0, 124 successful steps.
   The left half is the fixed overhead camera and the right half is the wrist camera.
 - `console.png`: the real Tk console showing the YAM + Piper handoff environment,

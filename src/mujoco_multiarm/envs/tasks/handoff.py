@@ -18,7 +18,7 @@ class HandoffTask(ManipulationTask):
         builder,
         *,
         object_pos: tuple[float, float, float] = (0.38, 0.18, 0.02),
-        handoff_pos: tuple[float, float, float] = (0.40, 0.0, 0.02),
+        handoff_pos: tuple[float, float, float] = (0.42, 0.04, 0.02),
         target_pos: tuple[float, float, float] = (0.38, -0.15, 0.02),
         object_size: float = 0.02,
         handoff_radius: float = 0.08,

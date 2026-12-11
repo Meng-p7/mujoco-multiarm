@@ -64,10 +64,45 @@ def test_piper_pick_place_expert_completes_episode() -> None:
 
 def test_heterogeneous_handoff_expert_completes_episode() -> None:
     env = make_env(["yam", "piper"], "handoff", max_steps=500)
+    original_step = mujoco.mj_step
+    cross_contacts = []
+    control_step = -1
+
+    def checked_step(model, data):
+        original_step(model, data)
+        for contact in data.contact[: data.ncon]:
+            first_body = (
+                mujoco.mj_id2name(
+                    model,
+                    mujoco.mjtObj.mjOBJ_BODY,
+                    int(model.geom_bodyid[contact.geom1]),
+                )
+                or ""
+            )
+            second_body = (
+                mujoco.mj_id2name(
+                    model,
+                    mujoco.mjtObj.mjOBJ_BODY,
+                    int(model.geom_bodyid[contact.geom2]),
+                )
+                or ""
+            )
+            yam_piper = (
+                first_body.startswith("i2rt_yam_") and second_body.startswith("piper_")
+            ) or (
+                first_body.startswith("piper_") and second_body.startswith("i2rt_yam_")
+            )
+            if yam_piper:
+                cross_contacts.append(
+                    (control_step, first_body, second_body, float(contact.dist))
+                )
+
     try:
+        mujoco.mj_step = checked_step
         env.reset(seed=0)
         expert = HandoffExpert(env)
         for step in range(env.max_steps):
+            control_step = step
             _, _, terminated, truncated, info = env.step(expert.predict(step))
             if terminated or truncated:
                 break
@@ -76,7 +111,9 @@ def test_heterogeneous_handoff_expert_completes_episode() -> None:
         assert set(info["lifted_robots"]) == {"i2rt_yam", "piper"}
         assert info["handoff_reached"]
         assert step + 1 <= 400
+        assert not cross_contacts, cross_contacts[:5]
     finally:
+        mujoco.mj_step = original_step
         env.close()
 
 
