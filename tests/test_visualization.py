@@ -86,3 +86,54 @@ def test_rgb_to_ppm_encodes_dimensions_and_pixels() -> None:
     blob = rgb_to_ppm(image)
     assert blob.startswith(b"P6\n3 2\n255\n")
     assert blob.endswith(image.tobytes())
+
+
+def test_console_controls_scale_and_fit(monkeypatch) -> None:
+    tk = pytest.importorskip("tkinter")
+    from tkinter import font as tkfont
+    from tkinter import ttk
+
+    from mujoco_multiarm.visualization import ConsoleApp
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("Tk display unavailable")
+    monkeypatch.setattr(root, "winfo_screenwidth", lambda: 1280)
+    monkeypatch.setattr(root, "winfo_screenheight", lambda: 1024)
+    app = None
+    try:
+        app = ConsoleApp(root)
+        root.update_idletasks()
+        style = ttk.Style(root)
+
+        def font_size(style_name: str) -> int:
+            font = tkfont.Font(root=root, font=style.lookup(style_name, "font"))
+            return int(font.cget("size"))
+
+        initial_size = font_size("Accent.TButton")
+        assert initial_size >= 14
+        assert font_size("Title.TLabel") >= 24
+        assert font_size("MetricValue.TLabel") >= 16
+        assert app.sidebar.winfo_width() >= 460
+
+        def assert_controls_fit() -> None:
+            root.update_idletasks()
+            root_right = root.winfo_rootx() + root.winfo_width()
+            for button in app.control_buttons:
+                assert button.winfo_height() >= 44
+                assert button.winfo_rootx() + button.winfo_width() <= root_right
+
+        assert_controls_fit()
+        monkeypatch.setattr(root, "winfo_screenwidth", lambda: 1920)
+        root.geometry("1920x1080")
+        root.update_idletasks()
+        app._update_ui_scale()
+        assert app._ui_scale > 1.0
+        assert font_size("Accent.TButton") > initial_size
+        assert_controls_fit()
+    finally:
+        if app is not None:
+            app.close()
+        else:
+            root.destroy()

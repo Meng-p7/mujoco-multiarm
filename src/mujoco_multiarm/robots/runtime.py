@@ -55,6 +55,7 @@ class RobotInstance:
             )
         if self.gripper_actuator_id < 0 or self.tcp_id < 0:
             raise ValueError(f"{name}: gripper actuator or TCP frame is missing")
+        self.effective_joint_limits  # Validate control/joint range intersections.
 
         self.qpos_adr = model.jnt_qposadr[self.joint_ids]
         self.dof_adr = model.jnt_dofadr[self.joint_ids]
@@ -104,6 +105,17 @@ class RobotInstance:
         limited = self.model.jnt_limited[self.joint_ids] != 0
         limits[~limited] = [-np.inf, np.inf]
         return limits
+
+    @property
+    def effective_joint_limits(self) -> np.ndarray:
+        """Actuator control ranges intersected with physical joint limits."""
+
+        ctrl_limits = self.model.actuator_ctrlrange[self.actuator_ids]
+        low = np.maximum(ctrl_limits[:, 0], self.joint_limits[:, 0])
+        high = np.minimum(ctrl_limits[:, 1], self.joint_limits[:, 1])
+        if np.any(low > high):
+            raise ValueError(f"{self.name}: actuator and joint limits do not overlap")
+        return np.column_stack((low, high))
 
     @property
     def gripper_opening(self) -> float:
@@ -156,8 +168,7 @@ class RobotInstance:
             raise ValueError(f"{self.name}: action contains non-finite values")
         arm_action = np.clip(action[:-1], -1.0, 1.0)
         target = self.data.ctrl[self.actuator_ids] + action_scale * arm_action
-        low = self.model.actuator_ctrlrange[self.actuator_ids, 0]
-        high = self.model.actuator_ctrlrange[self.actuator_ids, 1]
+        low, high = self.effective_joint_limits.T
         self.data.ctrl[self.actuator_ids] = np.clip(target, low, high)
         grip = self.spec.gripper
         if grip.command_mode == "delta":

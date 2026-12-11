@@ -55,17 +55,24 @@ def _format_number(value: float) -> str:
     return f"{value:.3f}"
 
 
-def _fit_camera_size(width: int, height: int, overhead: bool) -> tuple[int, int]:
-    """Return a 4:3 render size that fits the available panel area."""
+def _fit_camera_size(
+    width: int,
+    height: int,
+    overhead: bool,
+    *,
+    max_width: int,
+    max_height: int,
+) -> tuple[int, int]:
+    """Return a 4:3 render size that fits the panel and offscreen buffer."""
 
-    max_width, max_height = (760, 570) if overhead else (520, 390)
-    available_width = max(160, min(width - 24, max_width))
-    available_height = max(120, min(height - 52, max_height))
+    panel_width, panel_height = (760, 570) if overhead else (520, 390)
+    available_width = max(1, min(width - 24, panel_width, max_width))
+    available_height = max(1, min(height - 52, panel_height, max_height))
     render_width = available_width
-    render_height = int(render_width * 3 / 4)
+    render_height = max(1, int(render_width * 3 / 4))
     if render_height > available_height:
         render_height = available_height
-        render_width = int(render_height * 4 / 3)
+        render_width = max(1, int(render_height * 4 / 3))
     return render_height, render_width
 
 
@@ -84,25 +91,80 @@ class ConsoleApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("MuJoCo Multiarm Console")
-        self.root.geometry("1480x920")
-        self.root.minsize(1180, 760)
+        screen_width = max(root.winfo_screenwidth(), 1)
+        screen_height = max(root.winfo_screenheight(), 1)
+        width = max(640, min(1480, screen_width - 32))
+        height = max(480, min(920, screen_height - 64))
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(min(1180, width), min(760, height))
         self.root.configure(background=_BACKGROUND)
         self.session: ConsoleSession | None = None
         self.camera_labels: dict[str, tk.Label] = {}
         self.camera_photos: dict[str, tk.PhotoImage] = {}
         self.camera_panels: dict[str, ttk.LabelFrame] = {}
         self.robot_views: dict[str, dict] = {}
+        self._ui_scale = 1.0
         self._after_id: str | None = None
         self._resize_after_id: str | None = None
+        self._scale_after_id: str | None = None
+        self._ui_scale = self._calculate_ui_scale()
         self._configure_style()
         self._build_header()
         self._build_controls()
         self._build_views()
         self._build_status()
+        self._update_layout_scale()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.bind("<Configure>", self._on_root_configure)
         self.apply_session()
         self.camera_container.bind("<Configure>", self._on_camera_resize)
         self.tick()
+
+    def _scaled(self, value: float) -> int:
+        return max(1, round(value * self._ui_scale))
+
+    def _font(self, size: float, *, bold: bool = False) -> tuple[str, int, ...]:
+        if bold:
+            return ("TkDefaultFont", self._scaled(size), "bold")
+        return ("TkDefaultFont", self._scaled(size))
+
+    def _calculate_ui_scale(self) -> float:
+        screen_scale = min(1.6, max(1.0, self.root.winfo_screenwidth() / 1600.0))
+        window_scale = 1.0
+        if self.root.winfo_width() > 1:
+            window_scale = min(1.6, max(1.0, self.root.winfo_width() / 1480.0))
+        dpi_scale = min(1.25, max(1.0, self.root.winfo_fpixels("1i") / 96.0))
+        return round(min(1.75, max(screen_scale, window_scale) * dpi_scale), 2)
+
+    def _update_ui_scale(self) -> None:
+        self._scale_after_id = None
+        scale = self._calculate_ui_scale()
+        if abs(scale - self._ui_scale) < 0.01:
+            return
+        self._ui_scale = scale
+        self._configure_style()
+        self._update_layout_scale()
+        self.update_views()
+
+    def _on_root_configure(self, _event: tk.Event) -> None:
+        if self._scale_after_id is not None:
+            self.root.after_cancel(self._scale_after_id)
+        self._scale_after_id = self.root.after(120, self._update_ui_scale)
+
+    def _update_layout_scale(self) -> None:
+        self.header.configure(padding=(self._scaled(18), self._scaled(12), 0, 0))
+        self.control_bar.configure(padding=self._scaled(12))
+        self.status_label.configure(padding=(self._scaled(18), self._scaled(6)))
+        self.camera_frame.configure(padding=self._scaled(10))
+        self.main.columnconfigure(1, minsize=self._scaled(460))
+        self.sidebar.configure(width=self._scaled(460))
+        self.trajectory_canvas.configure(height=self._scaled(170))
+        for panel in self.camera_panels.values():
+            panel.grid_configure(padx=self._scaled(4), pady=self._scaled(4))
+        for view in self.robot_views.values():
+            table = view["table"]
+            table.column("joint", width=self._scaled(140))
+            table.column("position", width=self._scaled(150))
 
     def _configure_style(self) -> None:
         style = ttk.Style(self.root)
@@ -113,62 +175,71 @@ class ConsoleApp:
             "TLabel",
             background=_BACKGROUND,
             foreground=_TEXT,
-            font=("TkDefaultFont", 11),
+            font=self._font(13),
         )
         style.configure(
             "Card.TLabel",
             background=_CARD,
             foreground=_TEXT,
-            font=("TkDefaultFont", 11),
+            font=self._font(13),
         )
         style.configure(
             "Muted.TLabel",
             background=_CARD,
             foreground=_MUTED,
-            font=("TkDefaultFont", 10),
+            font=self._font(12),
         )
         style.configure(
             "Title.TLabel",
             background=_BACKGROUND,
             foreground=_TEXT,
-            font=("TkDefaultFont", 21, "bold"),
+            font=self._font(24, bold=True),
         )
         style.configure(
             "Section.TLabel",
             background=_CARD,
             foreground=_TEXT,
-            font=("TkDefaultFont", 12, "bold"),
+            font=self._font(15, bold=True),
         )
         style.configure(
             "Control.TLabel",
             background=_CARD,
             foreground=_MUTED,
-            font=("TkDefaultFont", 10, "bold"),
+            font=self._font(13, bold=True),
         )
         style.configure(
             "Status.TLabel",
             background=_BACKGROUND,
             foreground=_ACCENT,
-            font=("TkDefaultFont", 12, "bold"),
+            font=self._font(14, bold=True),
         )
         style.configure(
             "TaskStatus.TLabel",
             background=_CARD,
             foreground=_ACCENT,
-            font=("TkDefaultFont", 18, "bold"),
+            font=self._font(20, bold=True),
         )
         style.configure(
             "MetricValue.TLabel",
             background=_CARD,
             foreground=_TEXT,
-            font=("TkDefaultFont", 13, "bold"),
+            font=self._font(16, bold=True),
         )
-        style.configure("Toolbar.TCombobox", font=("TkDefaultFont", 11), padding=5)
-        style.configure("Toolbar.TButton", font=("TkDefaultFont", 11), padding=(13, 8))
+        button_padding = (self._scaled(20), self._scaled(12))
+        style.configure(
+            "Toolbar.TCombobox",
+            font=self._font(14),
+            padding=button_padding,
+        )
+        style.configure(
+            "Toolbar.TButton",
+            font=self._font(14),
+            padding=button_padding,
+        )
         style.configure(
             "Accent.TButton",
-            font=("TkDefaultFont", 11, "bold"),
-            padding=(16, 8),
+            font=self._font(14, bold=True),
+            padding=button_padding,
             background=_ACCENT,
             foreground="white",
         )
@@ -178,31 +249,33 @@ class ConsoleApp:
             bordercolor=_BORDER,
             relief="solid",
             borderwidth=1,
-            font=("TkDefaultFont", 12, "bold"),
+            font=self._font(14, bold=True),
         )
         style.configure(
             "Card.TLabelframe.Label",
             background=_CARD,
             foreground=_TEXT,
-            font=("TkDefaultFont", 12, "bold"),
+            font=self._font(14, bold=True),
         )
         style.configure(
             "Treeview",
             background=_CARD,
             fieldbackground=_CARD,
             foreground=_TEXT,
-            font=("TkDefaultFont", 10),
-            rowheight=25,
+            font=self._font(12),
+            rowheight=self._scaled(32),
         )
         style.configure(
             "Treeview.Heading",
             background="#eef2f6",
             foreground=_TEXT,
-            font=("TkDefaultFont", 10, "bold"),
+            font=self._font(12, bold=True),
         )
         style.configure("TNotebook", background=_CARD, borderwidth=0)
         style.configure(
-            "TNotebook.Tab", font=("TkDefaultFont", 11, "bold"), padding=(14, 7)
+            "TNotebook.Tab",
+            font=self._font(14, bold=True),
+            padding=(self._scaled(18), self._scaled(10)),
         )
         style.map(
             "Accent.TButton",
@@ -211,19 +284,26 @@ class ConsoleApp:
         )
 
     def _build_header(self) -> None:
-        header = ttk.Frame(self.root, padding=(18, 12, 18, 4))
-        header.pack(side="top", fill="x")
-        ttk.Label(header, text="MuJoCo Multiarm", style="Title.TLabel").pack(
+        self.header = ttk.Frame(
+            self.root,
+            padding=(self._scaled(18), self._scaled(12), 0, self._scaled(4)),
+        )
+        self.header.pack(side="top", fill="x")
+        ttk.Label(self.header, text="MuJoCo Multiarm", style="Title.TLabel").pack(
             side="left"
         )
         self.run_state_var = tk.StringVar(value="Ready")
-        ttk.Label(header, textvariable=self.run_state_var, style="Status.TLabel").pack(
-            side="right"
-        )
+        ttk.Label(
+            self.header, textvariable=self.run_state_var, style="Status.TLabel"
+        ).pack(side="right")
 
     def _build_controls(self) -> None:
-        bar = ttk.Frame(self.root, style="Card.TFrame", padding=12)
-        bar.pack(side="top", fill="x", padx=16, pady=(0, 12))
+        self.control_bar = ttk.Frame(
+            self.root, style="Card.TFrame", padding=self._scaled(12)
+        )
+        self.control_bar.pack(
+            side="top", fill="x", padx=self._scaled(16), pady=(0, self._scaled(12))
+        )
         self.robot_var = tk.StringVar(value="piper")
         self.task_var = tk.StringVar(value="pick_place")
         self.policy_var = tk.StringVar(value="expert")
@@ -235,56 +315,78 @@ class ConsoleApp:
             )
         ):
             control_column = column * 2
-            ttk.Label(bar, text=label, style="Control.TLabel").grid(
-                row=0, column=control_column, sticky="w", padx=(0, 6)
+            ttk.Label(self.control_bar, text=label, style="Control.TLabel").grid(
+                row=0, column=control_column, sticky="w", padx=(0, self._scaled(6))
             )
             combo = ttk.Combobox(
-                bar,
+                self.control_bar,
                 textvariable=variable,
                 values=values,
                 state="readonly",
-                width=17,
+                width=12,
                 style="Toolbar.TCombobox",
             )
-            combo.grid(row=0, column=control_column + 1, sticky="ew", padx=(0, 18))
-        ttk.Button(
-            bar, text="Apply", command=self.apply_session, style="Toolbar.TButton"
-        ).grid(row=0, column=6, padx=2)
-        self.toggle_button = ttk.Button(
-            bar, text="Start", command=self.toggle, style="Accent.TButton", width=10
-        )
-        self.toggle_button.grid(row=0, column=7, padx=2)
-        ttk.Button(
-            bar, text="Step", command=self.single_step, style="Toolbar.TButton"
-        ).grid(row=0, column=8, padx=2)
-        ttk.Button(bar, text="Reset", command=self.reset, style="Toolbar.TButton").grid(
-            row=0, column=9, padx=2
-        )
-        ttk.Button(bar, text="Quit", command=self.close, style="Toolbar.TButton").grid(
-            row=0, column=10, padx=2
-        )
+            combo.grid(
+                row=0,
+                column=control_column + 1,
+                sticky="ew",
+                padx=(0, self._scaled(18)),
+            )
+        self.control_buttons = []
+        for column, (text, command, style) in enumerate(
+            (
+                ("Apply", self.apply_session, "Toolbar.TButton"),
+                ("Start", self.toggle, "Accent.TButton"),
+                ("Step", self.single_step, "Toolbar.TButton"),
+                ("Reset", self.reset, "Toolbar.TButton"),
+                ("Quit", self.close, "Toolbar.TButton"),
+            ),
+            start=6,
+        ):
+            button = ttk.Button(
+                self.control_bar,
+                text=text,
+                command=command,
+                style=style,
+                width=6 if text == "Start" else 4,
+            )
+            button.grid(row=0, column=column, padx=self._scaled(2))
+            self.control_buttons.append(button)
+        self.toggle_button = self.control_buttons[1]
 
     def _build_views(self) -> None:
-        main = ttk.Frame(self.root, padding=(0, 0, 16, 12))
-        main.pack(fill="both", expand=True)
-        main.columnconfigure(0, weight=4)
-        main.columnconfigure(1, weight=0, minsize=390)
-        main.rowconfigure(0, weight=1)
-
-        camera_frame = ttk.LabelFrame(
-            main, text="Camera views", style="Card.TLabelframe", padding=10
+        self.main = ttk.Frame(
+            self.root, padding=(0, 0, self._scaled(16), self._scaled(12))
         )
-        camera_frame.grid(row=0, column=0, sticky="nsew", padx=(16, 12))
-        self.camera_container = ttk.Frame(camera_frame)
+        self.main.pack(fill="both", expand=True)
+        self.main.columnconfigure(0, weight=4)
+        self.main.columnconfigure(1, weight=0, minsize=self._scaled(460))
+        self.main.rowconfigure(0, weight=1)
+
+        self.camera_frame = ttk.LabelFrame(
+            self.main,
+            text="Camera views",
+            style="Card.TLabelframe",
+            padding=self._scaled(10),
+        )
+        self.camera_frame.grid(
+            row=0, column=0, sticky="nsew", padx=(self._scaled(16), self._scaled(12))
+        )
+        self.camera_container = ttk.Frame(self.camera_frame)
         self.camera_container.pack(fill="both", expand=True)
         self.camera_container.pack_propagate(False)
 
-        sidebar = ttk.Frame(main, style="Card.TFrame", padding=12, width=390)
-        sidebar.grid(row=0, column=1, sticky="nsew")
-        sidebar.pack_propagate(False)
-        self._build_task_card(sidebar)
-        self._build_robot_card(sidebar)
-        self._build_trajectory_card(sidebar)
+        self.sidebar = ttk.Frame(
+            self.main,
+            style="Card.TFrame",
+            padding=self._scaled(12),
+            width=self._scaled(460),
+        )
+        self.sidebar.grid(row=0, column=1, sticky="nsew")
+        self.sidebar.pack_propagate(False)
+        self._build_task_card(self.sidebar)
+        self._build_robot_card(self.sidebar)
+        self._build_trajectory_card(self.sidebar)
 
     def _build_task_card(self, parent: ttk.Frame) -> None:
         card = ttk.LabelFrame(parent, text="Task", style="Card.TLabelframe", padding=12)
@@ -337,14 +439,14 @@ class ConsoleApp:
 
     def _build_status(self) -> None:
         self.status_var = tk.StringVar(value="Ready")
-        status = ttk.Label(
+        self.status_label = ttk.Label(
             self.root,
             textvariable=self.status_var,
             anchor="w",
             style="Muted.TLabel",
-            padding=(18, 6),
+            padding=(self._scaled(18), self._scaled(6)),
         )
-        status.pack(side="bottom", fill="x")
+        self.status_label.pack(side="bottom", fill="x")
 
     def apply_session(self) -> None:
         robot = self.ROBOTS[self.robot_var.get()]
@@ -416,7 +518,7 @@ class ConsoleApp:
                 self.camera_container,
                 text=_camera_display_name(name),
                 style="Card.TLabelframe",
-                padding=6,
+                padding=self._scaled(6),
             )
             panel.grid(
                 row=row,
@@ -424,8 +526,8 @@ class ConsoleApp:
                 rowspan=rowspan,
                 columnspan=columnspan,
                 sticky="nsew",
-                padx=4,
-                pady=4,
+                padx=self._scaled(4),
+                pady=self._scaled(4),
             )
             panel.pack_propagate(False)
             label = tk.Label(
@@ -483,8 +585,8 @@ class ConsoleApp:
             )
             table.heading("joint", text="Joint")
             table.heading("position", text="Position")
-            table.column("joint", width=104, anchor="w")
-            table.column("position", width=128, anchor="e")
+            table.column("joint", width=self._scaled(140), anchor="w")
+            table.column("position", width=self._scaled(150), anchor="e")
             table.grid(row=0, column=0, sticky="nsew")
             tab.rowconfigure(6, weight=1)
             self.robot_views[name] = {
@@ -548,6 +650,8 @@ class ConsoleApp:
                 panel.winfo_width(),
                 panel.winfo_height(),
                 overhead="overhead" in name,
+                max_width=int(self.session.env.model.vis.global_.offwidth),
+                max_height=int(self.session.env.model.vis.global_.offheight),
             )
             image = self.session.render_camera(name, height, width)
             photo = tk.PhotoImage(data=rgb_to_ppm(image), format="PPM")
@@ -614,13 +718,14 @@ class ConsoleApp:
         assert self.session is not None
         canvas = self.trajectory_canvas
         canvas.delete("all")
-        width = max(canvas.winfo_width(), 320)
-        height = max(canvas.winfo_height(), 150)
+        margin = self._scaled(20)
+        width = max(canvas.winfo_width(), self._scaled(320))
+        height = max(canvas.winfo_height(), self._scaled(150))
         for index in range(5):
-            x = 20 + index * (width - 40) / 4
-            y = 20 + index * (height - 40) / 4
-            canvas.create_line(x, 20, x, height - 20, fill="#e5e7eb")
-            canvas.create_line(20, y, width - 20, y, fill="#e5e7eb")
+            x = margin + index * (width - 2 * margin) / 4
+            y = margin + index * (height - 2 * margin) / 4
+            canvas.create_line(x, margin, x, height - margin, fill="#e5e7eb")
+            canvas.create_line(margin, y, width - margin, y, fill="#e5e7eb")
         all_points = [
             point for points in self.session.tcp_trajectory.values() for point in points
         ]
@@ -633,31 +738,36 @@ class ConsoleApp:
         span = max(float(np.max(maximum - minimum)), 0.05) * 1.15
         xmin, xmax = center[0] - span / 2, center[0] + span / 2
         ymin, ymax = center[1] - span / 2, center[1] + span / 2
-        legend_x = 24
+        legend_x = margin + self._scaled(4)
+        legend_y = self._scaled(12)
         for index, (name, trajectory) in enumerate(self.session.tcp_trajectory.items()):
             color = _ROBOT_COLORS[index % len(_ROBOT_COLORS)]
             canvas.create_line(
                 legend_x,
-                12,
-                legend_x + 18,
-                12,
+                legend_y,
+                legend_x + self._scaled(18),
+                legend_y,
                 fill=color,
-                width=3,
+                width=self._scaled(3),
             )
             canvas.create_text(
-                legend_x + 24,
-                12,
+                legend_x + self._scaled(24),
+                legend_y,
                 text=_robot_display_name(name),
                 anchor="w",
                 fill=_TEXT,
-                font=("TkDefaultFont", 9),
+                font=self._font(12),
             )
-            legend_x += 110
+            legend_x += self._scaled(140)
             if not trajectory:
                 continue
             array = np.asarray(trajectory)[:, :2]
-            x = 20 + (array[:, 0] - xmin) / (xmax - xmin) * (width - 40)
-            y = height - 20 - (array[:, 1] - ymin) / (ymax - ymin) * (height - 40)
+            x = margin + (array[:, 0] - xmin) / (xmax - xmin) * (width - 2 * margin)
+            y = (
+                height
+                - margin
+                - (array[:, 1] - ymin) / (ymax - ymin) * (height - 2 * margin)
+            )
             screen = np.column_stack([x, y])
             if len(screen) > 1:
                 canvas.create_line(
@@ -666,22 +776,23 @@ class ConsoleApp:
                     width=3,
                 )
             px, py = screen[-1]
+            radius = self._scaled(5)
             canvas.create_oval(
-                px - 5,
-                py - 5,
-                px + 5,
-                py + 5,
+                px - radius,
+                py - radius,
+                px + radius,
+                py + radius,
                 fill=color,
                 outline=_CARD,
                 width=1,
             )
         canvas.create_text(
-            width - 22,
-            height - 22,
+            width - self._scaled(22),
+            height - self._scaled(22),
             text="X / Y",
             anchor="se",
             fill=_MUTED,
-            font=("TkDefaultFont", 9),
+            font=self._font(12),
         )
 
     def tick(self) -> None:
@@ -699,6 +810,8 @@ class ConsoleApp:
             self.root.after_cancel(self._after_id)
         if self._resize_after_id is not None:
             self.root.after_cancel(self._resize_after_id)
+        if self._scale_after_id is not None:
+            self.root.after_cancel(self._scale_after_id)
         if self.session is not None:
             self.session.close()
         self.root.destroy()

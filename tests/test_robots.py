@@ -92,6 +92,44 @@ def test_unlimited_joint_uses_infinite_limits() -> None:
     limits = robot.joint_limits[0]
     assert np.isneginf(limits[0])
     assert np.isposinf(limits[1])
+    assert np.allclose(
+        robot.effective_joint_limits[0],
+        model.actuator_ctrlrange[robot.actuator_ids[0]],
+    )
+
+
+def test_apply_action_clips_to_physical_joint_limits() -> None:
+    spec = load_robot_spec("franka_panda")
+    builder = SceneBuilder()
+    builder.add_robot(spec)
+    model, data, robots = builder.compile()
+    robot = robots[spec.name]
+    robot.set_home()
+    joint_index = spec.joints.index("joint2")
+    actuator_id = int(robot.actuator_ids[joint_index])
+    model.actuator_ctrlrange[actuator_id] = [-2.8973, 2.8973]
+    low, high = robot.joint_limits[joint_index]
+
+    for direction, expected in ((1.0, high), (-1.0, low)):
+        action = np.zeros(robot.action_dim)
+        action[joint_index] = direction
+        for _ in range(3):
+            robot.apply_action(action, action_scale=10.0)
+            assert low <= data.ctrl[actuator_id] <= high
+        assert np.isclose(data.ctrl[actuator_id], expected)
+
+
+def test_non_overlapping_actuator_and_joint_limits_are_rejected() -> None:
+    spec = load_robot_spec("piper")
+    builder = SceneBuilder()
+    builder.add_robot(spec)
+    model, _, robots = builder.compile()
+    robot = robots[spec.name]
+    actuator_id = int(robot.actuator_ids[0])
+    model.actuator_ctrlrange[actuator_id] = [5.0, 6.0]
+
+    with pytest.raises(ValueError, match="limits do not overlap"):
+        robot.effective_joint_limits
 
 
 @pytest.mark.parametrize(

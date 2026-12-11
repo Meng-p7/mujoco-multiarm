@@ -25,6 +25,29 @@ def test_joint_controller_clips_to_actuator_range() -> None:
     assert np.all(np.isfinite(target))
 
 
+def test_franka_joint_controller_clips_to_joint_limit() -> None:
+    robot, model, data = make_robot("franka_panda")
+    robot.set_home()
+    controller = JointPositionController(robot, action_scale=10.0)
+    joint_index = robot.spec.joints.index("joint2")
+    actuator_id = int(robot.actuator_ids[joint_index])
+    low, high = robot.joint_limits[joint_index]
+    assert np.allclose([low, high], [-1.7628, 1.7628])
+    # Some model sources retain the wider mechanical actuator range.
+    model.actuator_ctrlrange[actuator_id] = [-2.8973, 2.8973]
+    assert model.actuator_ctrlrange[actuator_id, 1] > high
+    assert model.actuator_ctrlrange[actuator_id, 0] < low
+
+    for direction, expected in ((1.0, high), (-1.0, low)):
+        delta = np.zeros(len(robot.actuator_ids))
+        delta[joint_index] = direction
+        for _ in range(3):
+            controller.apply(delta)
+            assert low <= data.ctrl[actuator_id] <= high
+        assert np.isclose(data.ctrl[actuator_id], expected)
+        assert abs(data.ctrl[actuator_id]) < 2.8973
+
+
 def test_gripper_controller_supports_delta_and_absolute_modes() -> None:
     yam, _, _ = make_robot("i2rt_yam")
     yam.set_home()

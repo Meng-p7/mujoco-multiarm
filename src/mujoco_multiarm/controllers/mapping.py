@@ -53,8 +53,7 @@ class JointPositionController:
         target = self.robot.data.ctrl[
             self.robot.actuator_ids
         ] + self.action_scale * np.clip(delta, -1.0, 1.0)
-        low = self.robot.model.actuator_ctrlrange[self.robot.actuator_ids, 0]
-        high = self.robot.model.actuator_ctrlrange[self.robot.actuator_ids, 1]
+        low, high = self.robot.effective_joint_limits.T
         target = np.clip(target, low, high)
         self.robot.data.ctrl[self.robot.actuator_ids] = target
         return target
