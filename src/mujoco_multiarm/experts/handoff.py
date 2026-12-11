@@ -47,6 +47,11 @@ class HandoffExpert:
         if step_idx == 0:
             self.reset()
         action = np.zeros(self.env.action_space.shape, dtype=np.float32)
+        for name in self.names:
+            command_mode = self.env.robots[name].spec.gripper.command_mode
+            action[self.env.action_slice(name)][-1] = (
+                1.0 if command_mode == "absolute" else 0.0
+            )
         if self._stage == 0:
             local = self._giver.predict(self._steps)
             action[self.env.action_slice(self.names[0])] = local

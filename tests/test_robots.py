@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import mujoco
 import numpy as np
 import pytest
@@ -75,3 +77,56 @@ def test_model_licenses_are_preserved() -> None:
     assert (root / "I2RT_YAM_LICENSE").is_file()
     assert (root / "PIPER_MODEL_LICENSE").is_file()
     assert (root / "FRANKA_PANDA_LICENSE").is_file()
+
+
+def test_unlimited_joint_uses_infinite_limits() -> None:
+    spec = load_robot_spec("piper")
+    builder = SceneBuilder(add_ground=False)
+    builder.add_robot(spec)
+    model, _, robots = builder.compile()
+    robot = robots[spec.name]
+    joint_id = int(robot.joint_ids[0])
+    model.jnt_limited[joint_id] = 0
+    model.jnt_range[joint_id] = [0.0, 0.0]
+
+    limits = robot.joint_limits[0]
+    assert np.isneginf(limits[0])
+    assert np.isposinf(limits[1])
+
+
+@pytest.mark.parametrize(
+    ("joints", "message"),
+    [
+        ((), "non-empty"),
+        (("gripper_joint", "gripper_joint"), "unique"),
+        (("missing_joint",), "invalid joint ID"),
+    ],
+)
+def test_gripper_joint_ids_are_validated(joints, message: str) -> None:
+    spec = load_robot_spec("piper")
+    spec = replace(spec, gripper=replace(spec.gripper, joints=joints))
+    builder = SceneBuilder(add_ground=False)
+    builder.add_robot(spec)
+
+    with pytest.raises(ValueError, match=message):
+        builder.compile()
+
+
+def test_gripper_joint_id_above_model_range_is_rejected(monkeypatch) -> None:
+    spec = load_robot_spec("piper")
+    spec = replace(
+        spec,
+        gripper=replace(spec.gripper, joints=("gripper_joint", "bad_joint")),
+    )
+    builder = SceneBuilder(add_ground=False)
+    builder.add_robot(spec)
+    original = mujoco.mj_name2id
+
+    def name_to_id(model, obj_type, name):
+        if name == "piper_bad_joint":
+            return 1_000_000
+        return original(model, obj_type, name)
+
+    monkeypatch.setattr(mujoco, "mj_name2id", name_to_id)
+    with pytest.raises(ValueError, match="invalid joint ID"):
+        builder.compile()

@@ -182,3 +182,19 @@ def test_all_robot_task_combinations_run(robot: str, task_type: str) -> None:
     assert np.all(np.isfinite(result[0]))
     assert result[4]["step"] == 1
     env.close()
+
+
+def test_renderers_are_cached_per_dimensions() -> None:
+    env = make_yam_env()
+    try:
+        env.reset(seed=0)
+        env.render_camera("overhead_cam", 32, 48)
+        renderer = env._renderers[(32, 48)]
+        env.render_camera("overhead_cam", 32, 48)
+        assert env._renderers[(32, 48)] is renderer
+
+        env.render_camera("overhead_cam", 40, 60)
+        assert set(env._renderers) == {(32, 48), (40, 60)}
+        assert env._renderers[(32, 48)] is renderer
+    finally:
+        env.close()

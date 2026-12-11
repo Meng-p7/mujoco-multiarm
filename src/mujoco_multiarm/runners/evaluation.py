@@ -21,6 +21,7 @@ def evaluate(
     if episodes <= 0:
         raise ValueError("episodes must be positive")
     records = []
+    failure_reasons: dict[str, int] = {}
     for index in range(episodes):
         env = env_factory()
         try:
@@ -37,6 +38,9 @@ def evaluate(
                     "outcome": record.outcome,
                 }
             )
+            if not record.success and record.failure_reason is not None:
+                reason = record.failure_reason
+                failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
         finally:
             env.close()
     successes = [item for item in records if item["success"]]
@@ -53,5 +57,6 @@ def evaluate(
             else None
         ),
         "outcomes": outcomes,
+        "failure_reasons": failure_reasons,
         "results": records,
     }

@@ -5,14 +5,6 @@ source:
   path: assets/franka_panda/panda.xml
 joints: [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
 actuators: [actuator1, actuator2, actuator3, actuator4, actuator5, actuator6, actuator7]
-joint_limits:
-  - [-2.8973, 2.8973]
-  - [-1.7628, 1.7628]
-  - [-2.8973, 2.8973]
-  - [-3.0718, -0.0698]
-  - [-2.8973, 2.8973]
-  - [-0.0175, 3.7525]
-  - [-2.8973, 2.8973]
 home:
   keyframe: home
   qpos: [0.0, 0.0, 0.0, -1.57079, 0.0, 1.57079, -0.7853, 0.04, 0.04]

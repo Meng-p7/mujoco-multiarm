@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,6 +45,12 @@ class EpisodeRecord:
             return "dropped"
         return "timeout"
 
+    @property
+    def failure_reason(self) -> str | None:
+        info = self.final_info or (self.infos[-1] if self.infos else {})
+        reason = info.get("failure_reason")
+        return None if reason is None else str(reason)
+
 
 def run_episode(
     env,
@@ -67,6 +74,8 @@ def run_episode(
         if unknown:
             raise ValueError(f"unknown cameras: {sorted(unknown)}")
         result.images = {name: [] for name in cameras}
+    render_human = env.render_mode == "human"
+    render_period = 1.0 / float(env.metadata.get("render_fps", 60))
 
     def capture() -> None:
         if not record:
@@ -95,6 +104,12 @@ def run_episode(
             result.truncated.append(bool(truncated))
             result.infos.append(dict(info))
             capture()
+        if render_human:
+            env.render()
+            viewer = getattr(env, "_viewer", None)
+            if viewer is not None and not viewer.is_running():
+                break
+            time.sleep(render_period)
         if terminated or truncated:
             break
     return result

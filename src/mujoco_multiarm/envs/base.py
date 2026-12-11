@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, ClassVar
 
 import gymnasium as gym
@@ -58,7 +59,7 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         self.render_size = render_size
         self.settle_steps = int(settle_steps)
         self._step_count = 0
-        self._renderer: mujoco.Renderer | None = None
+        self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
         self._viewer = None
         self.task.cache_ids(self.model, self.data)
 
@@ -232,30 +233,25 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         width = self.render_size[1] if width is None else int(width)
         if height <= 0 or width <= 0:
             raise ValueError("render dimensions must be positive")
-        if (
-            self._renderer is None
-            or self._renderer.height != height
-            or self._renderer.width != width
-        ):
-            if self._renderer is not None:
-                self._renderer.close()
-            self._renderer = mujoco.Renderer(
-                self.model, height=height, width=width
-            )
-        self._renderer.update_scene(self.data, camera=camera_name)
-        return self._renderer.render()
+        renderer = self._renderers.get((height, width))
+        if renderer is None:
+            renderer = mujoco.Renderer(self.model, height=height, width=width)
+            self._renderers[(height, width)] = renderer
+        renderer.update_scene(self.data, camera=camera_name)
+        return renderer.render()
 
     def render(self) -> np.ndarray | None:
         if self.render_mode == "rgb_array":
             if self.camera_name is None:
-                if self._renderer is None:
-                    self._renderer = mujoco.Renderer(
-                        self.model,
-                        height=self.render_size[0],
-                        width=self.render_size[1],
+                height, width = self.render_size
+                renderer = self._renderers.get((height, width))
+                if renderer is None:
+                    renderer = mujoco.Renderer(
+                        self.model, height=height, width=width
                     )
-                self._renderer.update_scene(self.data)
-                return self._renderer.render()
+                    self._renderers[(height, width)] = renderer
+                renderer.update_scene(self.data)
+                return renderer.render()
             return self.render_camera(self.camera_name)
         if self.render_mode == "human":
             if self._viewer is None:
@@ -267,9 +263,11 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         return None
 
     def close(self) -> None:
-        if self._renderer is not None:
-            self._renderer.close()
-            self._renderer = None
+        for renderer in self._renderers.values():
+            renderer.close()
+        self._renderers.clear()
         if self._viewer is not None:
             self._viewer.close()
+            # Let MuJoCo's GLFW thread finish native teardown before shutdown.
+            time.sleep(0.05)
             self._viewer = None

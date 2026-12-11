@@ -1,3 +1,7 @@
+import mujoco
+import numpy as np
+import pytest
+
 from mujoco_multiarm.envs import BaseManipulationEnv, PegInHoleTask, PickPlaceTask
 from mujoco_multiarm.experts import HandoffExpert, PegInsertExpert, PickPlaceExpert
 from mujoco_multiarm.robots import load_robot_spec
@@ -98,3 +102,43 @@ def test_franka_pick_place_expert_completes_episode() -> None:
     assert info["ever_lifted"]
     assert step + 1 <= 220
     env.close()
+
+
+def test_handoff_idle_gripper_commands_follow_command_mode() -> None:
+    env = make_env(["yam", "piper"], "handoff")
+    try:
+        env.reset(seed=0)
+        expert = HandoffExpert(env)
+        giver, receiver = expert.names
+
+        action = expert.predict(0)
+        assert env.robots[receiver].spec.gripper.command_mode == "absolute"
+        assert action[env.action_slice(receiver)][-1] == 1.0
+
+        expert._stage = 1
+        action = expert.predict(1)
+        assert env.robots[giver].spec.gripper.command_mode == "delta"
+        assert action[env.action_slice(giver)][-1] == 0.0
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("phase", [5, 6])
+def test_pick_place_keeps_grasp_offset_locked_after_close(phase: int) -> None:
+    env = make_env("piper", "pick_place", max_steps=10)
+    try:
+        env.reset(seed=0)
+        expert = PickPlaceExpert(env)
+        expert.reset()
+        expert._phase = phase
+        locked = np.array([0.01, -0.02, 0.03])
+        expert._grasp_offset = locked.copy()
+
+        qadr = int(env.model.jnt_qposadr[env.task.object_joint_id])
+        env.data.qpos[qadr : qadr + 3] += [0.05, -0.03, 0.02]
+        mujoco.mj_forward(env.model, env.data)
+        expert.predict(1)
+
+        np.testing.assert_allclose(expert._grasp_offset, locked)
+    finally:
+        env.close()

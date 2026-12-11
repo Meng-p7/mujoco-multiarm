@@ -15,6 +15,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_common_arguments(parser)
     parser.add_argument("--random", action="store_true", help="apply random actions")
+    parser.set_defaults(render=True)
     args = parser.parse_args()
     env = env_from_args(args)
     try:

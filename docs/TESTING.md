@@ -18,7 +18,7 @@ MUJOCO_GL=egl pixi run pytest -q
 pixi run ruff check src tests scripts examples
 ```
 
-当前核心结果：**48 passed, 1 skipped**。跳过项是可选 LeRobot 导出测试，默认环境
+当前核心结果：**62 passed, 1 skipped**。跳过项是可选 LeRobot 导出测试，默认环境
 未安装 LeRobot；该可选测试已单独实际运行并通过（**1 passed**）。
 
 覆盖内容：
@@ -35,6 +35,9 @@ pixi run ruff check src tests scripts examples
 - Franka 专家完整回合：seed 0，147 步成功。
 - YAM + Piper 异构交接：seed 0，306 步成功，两臂均真实接触、抓取和抬升。
 - Episode record、batch evaluation、自定义策略加载、轨迹回放、HDF5 往返。
+- `failure_reasons` 失败原因统计，且不改变原有 `outcomes` 与结果结构。
+- Handoff 空闲夹爪命令、Pick-and-Place 抓取偏移锁定、MJCF 无限关节与夹爪 ID 校验。
+- 多尺寸 Renderer 缓存、human 渲染节流/关窗退出、控制台 Reset 复用与终止保护。
 - 可选 LeRobot 导出。
 
 LeRobot 0.7 已实际验证：Piper 124 步成功回合的 HDF5 导出到
@@ -77,5 +80,6 @@ MUJOCO_GL=egl xvfb-run -a pixi run python scripts/control_console.py --smoke-tes
 
 当前工作环境为无头环境。Tk 控制台已在 Xvfb 中真实启动，完成 Apply、单步、相机
 页签、状态文本和 TCP 轨迹渲染，并生成顶视/腕部截图检查布局；未进行人工桌面视觉
-验收。`--render` 路径使用 `mujoco.viewer.launch_passive()`，需要在有 OpenGL/GLFW
-的桌面会话中运行。
+验收。`scripts/run_expert.py --render` 已在 Xvfb 中实际完成 142 步成功回合并正常退出；
+`pixi run view` 的默认渲染路径已在 Xvfb 中持续运行至验证超时。`--render` 路径使用
+`mujoco.viewer.launch_passive()`，需要在有 OpenGL/GLFW 的桌面会话中运行。

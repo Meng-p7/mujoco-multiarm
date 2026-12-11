@@ -7,6 +7,7 @@ from tkinter import messagebox, ttk
 
 import numpy as np
 
+from ..runners.cli import PolicyCompatibilityError
 from .session import ConsoleSession
 
 _BACKGROUND = "#f3f5f7"
@@ -359,6 +360,12 @@ class ConsoleApp:
                 seed=0,
                 image_size=(360, 480),
             )
+        except PolicyCompatibilityError as exc:
+            messagebox.showerror(
+                "Incompatible expert policy",
+                f"{exc}\n\nChoose the random policy for this combination.",
+            )
+            return
         except Exception as exc:
             messagebox.showerror("Could not create environment", str(exc))
             return
@@ -496,6 +503,11 @@ class ConsoleApp:
     def toggle(self) -> None:
         if self.session is None:
             return
+        if self.session.episode_done:
+            messagebox.showinfo(
+                "Episode finished", "Reset before starting a new episode."
+            )
+            return
         self.session.toggle()
         self.toggle_button.configure(text="Pause" if self.session.running else "Start")
         self.run_state_var.set("Running" if self.session.running else "Paused")
@@ -506,7 +518,14 @@ class ConsoleApp:
             return
         self.session.pause()
         self.toggle_button.configure(text="Start")
-        alive = self.session.step()
+        try:
+            alive = self.session.step()
+        except RuntimeError as exc:
+            messagebox.showinfo("Reset required", str(exc))
+            self.run_state_var.set("Finished")
+            self.status_var.set("Reset required")
+            self.update_views()
+            return
         self.run_state_var.set("Running" if alive else "Finished")
         self.status_var.set("Single step")
         self.update_views()
@@ -545,6 +564,8 @@ class ConsoleApp:
             status, color = "Success", _SUCCESS
         elif self.session.running:
             status, color = "Running", _ACCENT
+        elif self.session.episode_done:
+            status, color = "Finished", _WARNING
         elif self.session.step_count == 0:
             status, color = "Ready", _ACCENT
         else:

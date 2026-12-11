@@ -9,6 +9,10 @@ from ..experts import HandoffExpert, PegInsertExpert, PickPlaceExpert
 from .factory import make_env
 
 
+class PolicyCompatibilityError(ValueError):
+    """Raised when a policy cannot control the selected environment."""
+
+
 def add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--robot",
@@ -43,8 +47,13 @@ def env_from_args(args: argparse.Namespace):
 
 
 def expert_from_env(env):
-    if isinstance(env.task, PegInHoleTask):
-        return PegInsertExpert(env)
     if isinstance(env.task, HandoffTask):
         return HandoffExpert(env)
+    if len(env.robots) != 1:
+        raise PolicyCompatibilityError(
+            "expert policy supports single-robot peg_insert/pick_place tasks; "
+            "use random for other multi-arm combinations"
+        )
+    if isinstance(env.task, PegInHoleTask):
+        return PegInsertExpert(env)
     return PickPlaceExpert(env)

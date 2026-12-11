@@ -52,6 +52,10 @@ def main() -> None:
                 )
                 if writer is not None and (record.success or not args.success_only):
                     writer.add_record(record)
+                viewer = getattr(env, "_viewer", None)
+                if env.render_mode == "human" and viewer is not None:
+                    if not viewer.is_running():
+                        break
     finally:
         env.close()
 

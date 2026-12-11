@@ -84,7 +84,8 @@ class PickPlaceExpert:
 
     def _target_for_phase(self) -> tuple[np.ndarray, float]:
         obj = self._object_ref
-        target = self._target_ref - self._grasp_offset
+        grasp_offset = self.robot.tcp_pose()[1] @ self._grasp_offset
+        target = self._target_ref - grasp_offset
         if self._phase == 0:
             return obj + np.array([0.0, 0.0, self.APPROACH_HEIGHT]), 1.0
         if self._phase == 1:
@@ -95,7 +96,7 @@ class PickPlaceExpert:
             return obj.copy(), -1.0
         if self._phase == 4:
             return (
-                obj + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]) - self._grasp_offset,
+                obj + np.array([0.0, 0.0, self.TRANSPORT_HEIGHT]) - grasp_offset,
                 -1.0,
             )
         if self._phase == 5:
@@ -122,10 +123,6 @@ class PickPlaceExpert:
         if step_idx == 0 or self._desired_rot is None:
             self.reset()
         assert self._desired_rot is not None
-        if self._phase in (5, 6):
-            pinch_pos, _, _ = self.ik._pose_and_jacobian(self.robot.data)
-            object_pos = self.robot.data.xpos[self.task.object_body_id]
-            self._grasp_offset = object_pos - pinch_pos
         target, gripper_command = self._target_for_phase()
 
         scratch = self._scratch
@@ -158,10 +155,11 @@ class PickPlaceExpert:
         if self._phase == 3:
             if self._phase_steps >= 60:
                 object_pos = self.robot.data.xpos[self.task.object_body_id]
-                self._grasp_offset = object_pos - actual_pos
+                # Store the locked offset in the TCP frame so it follows wrist rotation.
+                self._grasp_offset = actual_rot.T @ (object_pos - actual_pos)
                 self._advance_phase()
         elif self._phase == 7:
-            if self._phase_steps >= 20:
+            if self._phase_steps >= 25:
                 self._advance_phase()
         elif self._phase in (2, 6):
             if pos_error < self.POS_TOL and actual_error < 0.020:

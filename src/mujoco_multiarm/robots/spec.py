@@ -56,7 +56,6 @@ class RobotSpec:
     home_ctrl: tuple[float, ...]
     gripper: GripperSpec
     tcp: TcpSpec
-    joint_limits: tuple[tuple[float, float], ...]
     base_pose: tuple[float, float, float, float, float, float, float] = (
         0.0,
         0.0,
@@ -77,14 +76,10 @@ class RobotSpec:
             raise ValueError(f"{self.name}: joints must be non-empty and unique")
         if len(self.actuators) != len(self.joints):
             raise ValueError(f"{self.name}: one actuator is required per arm joint")
-        if len(self.joint_limits) != len(self.joints):
-            raise ValueError(f"{self.name}: joint_limits must match joints")
         if len(self.home_qpos) < len(self.joints) or len(self.home_ctrl) < len(
             self.joints
         ):
             raise ValueError(f"{self.name}: incomplete home pose")
-        if any(low >= high for low, high in self.joint_limits):
-            raise ValueError(f"{self.name}: invalid joint limits")
 
 
 def _tuple_of_floats(value: Any, length: int | None = None) -> tuple[float, ...]:
@@ -166,9 +161,6 @@ def load_robot_spec(
     home = raw.get("home", {})
     qpos = _tuple_of_floats(home.get("qpos", []))
     ctrl = _tuple_of_floats(home.get("ctrl", []))
-    limits = tuple(_tuple_of_floats(item, 2) for item in raw.get("joint_limits", []))
-    if not limits:
-        raise ValueError(f"{config_path}: joint_limits are required")
 
     grip_raw = raw["gripper"]
     gripper = GripperSpec(
@@ -200,7 +192,6 @@ def load_robot_spec(
         home_ctrl=ctrl,
         gripper=gripper,
         tcp=tcp,
-        joint_limits=limits,  # type: ignore[arg-type]
         base_pose=base_pose,  # type: ignore[arg-type]
         home_keyframe=home.get("keyframe", "home"),
         gripper_kp=raw.get("physics", {}).get("gripper_kp"),

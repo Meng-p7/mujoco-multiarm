@@ -32,6 +32,14 @@ class RobotInstance:
             [self._id(mujoco.mjtObj.mjOBJ_JOINT, item) for item in spec.gripper.joints],
             dtype=np.int32,
         )
+        if len(self.gripper_joint_ids) == 0:
+            raise ValueError(f"{name}: gripper_joint_ids must be non-empty")
+        if len(np.unique(self.gripper_joint_ids)) != len(self.gripper_joint_ids):
+            raise ValueError(f"{name}: gripper_joint_ids must be unique")
+        if np.any(self.gripper_joint_ids < 0) or np.any(
+            self.gripper_joint_ids >= model.njnt
+        ):
+            raise ValueError(f"{name}: gripper_joint_ids contain an invalid joint ID")
         self.gripper_actuator_id = self._id(
             mujoco.mjtObj.mjOBJ_ACTUATOR, spec.gripper.actuator
         )
@@ -92,7 +100,10 @@ class RobotInstance:
 
     @property
     def joint_limits(self) -> np.ndarray:
-        return self.model.jnt_range[self.joint_ids].copy()
+        limits = self.model.jnt_range[self.joint_ids].copy()
+        limited = self.model.jnt_limited[self.joint_ids] != 0
+        limits[~limited] = [-np.inf, np.inf]
+        return limits
 
     @property
     def gripper_opening(self) -> float:
@@ -112,11 +123,18 @@ class RobotInstance:
         for joint_id in self.gripper_joint_ids:
             qadr = int(self.model.jnt_qposadr[joint_id])
             low, high = self.model.jnt_range[joint_id]
+            if self.model.jnt_limited[joint_id] == 0:
+                low, high = -np.inf, np.inf
             opening = self.spec.gripper.open_position
             candidates = [
                 value for value in (opening, -opening) if low <= value <= high
             ]
-            self.data.qpos[qadr] = candidates[0] if candidates else 0.5 * (low + high)
+            if candidates:
+                self.data.qpos[qadr] = candidates[0]
+            elif np.isfinite(low) and np.isfinite(high):
+                self.data.qpos[qadr] = 0.5 * (low + high)
+            else:
+                self.data.qpos[qadr] = 0.0
         self.set_gripper(1.0)
 
     def set_gripper(self, command: float) -> None:

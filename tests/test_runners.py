@@ -1,10 +1,13 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from gymnasium.spaces import Box
 
+import mujoco_multiarm.runners.evaluation as evaluation_module
 from mujoco_multiarm.runners import make_env
 from mujoco_multiarm.runners.data import read_episodes, write_episodes
-from mujoco_multiarm.runners.episode import replay_episode, run_episode
+from mujoco_multiarm.runners.episode import EpisodeRecord, replay_episode, run_episode
 from mujoco_multiarm.runners.evaluation import evaluate
 from mujoco_multiarm.runners.policies import (
     ChunkedPolicy,
@@ -29,6 +32,71 @@ def test_episode_record_has_aligned_trajectory() -> None:
         assert len(record.infos) == 3
         assert record.final_info["step"] == 3
         assert record.outcome == "timeout"
+    finally:
+        env.close()
+
+
+def test_run_episode_renders_human_mode_at_metadata_fps(monkeypatch) -> None:
+    class Viewer:
+        def __init__(self) -> None:
+            self.running = True
+
+        def is_running(self) -> bool:
+            return self.running
+
+        def close(self) -> None:
+            self.running = False
+
+    env = make_short_env()
+    render_calls = []
+    sleep_calls = []
+    try:
+        env.render_mode = "human"
+        env._viewer = Viewer()
+        monkeypatch.setattr(env, "render", lambda: render_calls.append(True))
+        monkeypatch.setattr(
+            "mujoco_multiarm.runners.episode.time",
+            SimpleNamespace(sleep=sleep_calls.append),
+        )
+
+        record = run_episode(env, RandomPolicy(seed=1), record=False)
+
+        assert record.steps == 3
+        assert len(render_calls) == 3
+        assert sleep_calls == [1.0 / env.metadata["render_fps"]] * 3
+    finally:
+        env.close()
+
+
+def test_run_episode_stops_when_human_viewer_closes(monkeypatch) -> None:
+    class Viewer:
+        running = True
+
+        def is_running(self) -> bool:
+            return self.running
+
+        def close(self) -> None:
+            self.running = False
+
+    env = make_short_env()
+    try:
+        env.render_mode = "human"
+        env._viewer = Viewer()
+
+        def render() -> None:
+            env._viewer.running = False
+
+        monkeypatch.setattr(env, "render", render)
+        monkeypatch.setattr(
+            "mujoco_multiarm.runners.episode.time",
+            SimpleNamespace(
+                sleep=lambda _: pytest.fail("closed viewer should not sleep")
+            ),
+        )
+
+        record = run_episode(env, RandomPolicy(seed=1), record=False)
+
+        assert record.steps == 1
     finally:
         env.close()
 
@@ -129,7 +197,59 @@ def test_evaluate_summary_with_random_policy() -> None:
     assert report["successes"] == 0
     assert report["success_rate"] == 0.0
     assert report["outcomes"] == {"timeout": 2}
+    assert report["failure_reasons"] == {}
     assert all(item["steps"] == 3 for item in report["results"])
+
+
+def test_evaluate_preserves_outcomes_and_counts_failure_reasons(monkeypatch) -> None:
+    records = [
+        EpisodeRecord(
+            total_steps=2,
+            final_info={"success": True, "failure_reason": "slip"},
+        ),
+        EpisodeRecord(
+            total_steps=3,
+            final_info={
+                "success": False,
+                "dropped": True,
+                "failure_reason": "grasp_miss",
+            },
+        ),
+        EpisodeRecord(
+            total_steps=4,
+            final_info={"success": False, "failure_reason": "place_error"},
+        ),
+        EpisodeRecord(
+            total_steps=5,
+            final_info={"success": False, "failure_reason": "grasp_miss"},
+        ),
+    ]
+
+    class FakeEnv:
+        def close(self) -> None:
+            pass
+
+    def fake_run_episode(env, policy, *, seed: int, record: bool):
+        assert record is False
+        return records[seed]
+
+    monkeypatch.setattr(evaluation_module, "run_episode", fake_run_episode)
+    report = evaluate(
+        lambda: FakeEnv(),
+        lambda env: object(),
+        episodes=len(records),
+    )
+
+    assert report["outcomes"] == {"success": 1, "dropped": 1, "timeout": 2}
+    assert report["failure_reasons"] == {"grasp_miss": 2, "place_error": 1}
+    assert report["success_rate"] == 0.25
+    assert report["mean_success_steps"] == 2.0
+    assert report["results"] == [
+        {"success": True, "steps": 2, "outcome": "success"},
+        {"success": False, "steps": 3, "outcome": "dropped"},
+        {"success": False, "steps": 4, "outcome": "timeout"},
+        {"success": False, "steps": 5, "outcome": "timeout"},
+    ]
 
 
 def test_chunked_policy_replays_action_chunk() -> None:

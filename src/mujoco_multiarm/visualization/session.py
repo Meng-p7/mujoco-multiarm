@@ -32,34 +32,58 @@ class ConsoleSession:
         self.policy = None
         self.observation = None
         self.running = False
+        self.episode_done = False
         self.step_count = 0
         self.last_info: dict = {}
         self.tcp_trajectory: dict[str, list[np.ndarray]] = {}
+        self._active_robot: str | Sequence[str] | None = None
+        self._active_task: str | None = None
         self.reset()
 
     def reset(self) -> None:
-        self.close()
-        self.env = make_env(
-            self.robot,
-            self.task,
-            max_steps=self.max_steps,
-            render_mode="rgb_array",
+        rebuild = (
+            self.env is None
+            or self._active_robot != self.robot
+            or self._active_task != self.task
         )
-        self.policy = load_policy(self.policy_name, self.env, seed=self.seed)
+        if rebuild:
+            self.close()
+            self.env = make_env(
+                self.robot,
+                self.task,
+                max_steps=self.max_steps,
+                render_mode="rgb_array",
+            )
+            try:
+                self.policy = load_policy(
+                    self.policy_name, self.env, seed=self.seed
+                )
+            except Exception:
+                self.env.close()
+                self.env = None
+                raise
+            self._active_robot = self.robot
+            self._active_task = self.task
+        assert self.env is not None and self.policy is not None
         self.observation, self.last_info = self.env.reset(seed=self.seed)
         self.policy.reset(self.env.observation_space, self.env.action_space)
         self.running = False
+        self.episode_done = False
         self.step_count = 0
         self.tcp_trajectory = {name: [] for name in self.env.robots}
         self._record_tcp()
 
     def start(self) -> None:
+        if self.episode_done:
+            raise RuntimeError("episode finished; reset before stepping")
         self.running = True
 
     def pause(self) -> None:
         self.running = False
 
     def toggle(self) -> None:
+        if self.episode_done:
+            raise RuntimeError("episode finished; reset before stepping")
         self.running = not self.running
 
     def _record_tcp(self) -> None:
@@ -71,6 +95,8 @@ class ConsoleSession:
 
         if self.env is None or self.observation is None:
             raise RuntimeError("session has not been reset")
+        if self.episode_done:
+            raise RuntimeError("episode finished; reset before stepping")
         action = np.asarray(self.policy.act(self.observation), dtype=np.float32)
         (
             self.observation,
@@ -83,6 +109,7 @@ class ConsoleSession:
         self._record_tcp()
         if terminated or truncated:
             self.running = False
+            self.episode_done = True
             return False
         return True
 
@@ -123,3 +150,6 @@ class ConsoleSession:
             self.env = None
         self.policy = None
         self.observation = None
+        self.episode_done = False
+        self._active_robot = None
+        self._active_task = None
