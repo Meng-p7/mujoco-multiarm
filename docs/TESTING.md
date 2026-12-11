@@ -15,11 +15,10 @@
 
 ```bash
 MUJOCO_GL=egl pixi run pytest -q
-pixi run ruff check src tests scripts
+pixi run ruff check src tests scripts examples
 ```
 
-当前核心结果：**75 passed, 1 skipped**。跳过项是可选 LeRobot 导出测试，默认环境
-未安装 LeRobot；在 LeRobot 环境中运行完整套件结果为 **77 passed**。
+当前核心结果：**86 passed, 1 skipped**。默认环境不安装 LeRobot，因此跳过可选集成测试模块；在 LeRobot 环境中运行完整套件为 **89 passed**。
 
 覆盖内容：
 
@@ -80,7 +79,7 @@ LeRobot 0.7 已实际验证：Piper 124 步成功回合的 HDF5 导出到
 `/tmp/piper_lerobot`，包含 `observation.state`、`action`、两路
 `observation.images.*`、`simulation_time` 与 `meta/info.json`。可选 feature 固定
 `datasets==4.8.0`、`pyarrow==21.0.0`、`pandas==2.3.3`、`fsspec==2026.2.0`。
-完整 LeRobot 环境回归结果为 **77 passed**。
+本次集成测试还在不联网下载权重的条件下加载本地 ACT、验证动作反归一化并拒绝错误的状态维度或缺失视角。
 
 ## Piper 视觉数据链路验收
 
@@ -93,6 +92,33 @@ LeRobot 0.7 已实际验证：Piper 124 步成功回合的 HDF5 导出到
   50 FPS；50 个随机种子对应 50 个不同物体初始位置。
 - LeRobot：`dream0906/pick_and_place`，50 episodes / 6143 frames / 50 FPS，
   已推送至 Hugging Face Hub；数据集特征不包含物体或目标特权字段。
+
+## Piper ACT：从采集到部署
+
+[训练数据](https://huggingface.co/datasets/dream0906/pick_and_place)有 50 条成功轨迹（种子 0–49，6143 个动作帧）。[Kaggle 批任务 v6](https://www.kaggle.com/code/moon4413/mujoco-multiarm-act/version/6) 使用 `NvidiaTeslaT4`，状态为 `COMPLETE`。LeRobot 0.7 ACT 使用两路 240×320 RGB、20 维本体状态和 7 维动作；`batch_size=8`，`chunk_size=10`，关闭 VAE 和 dropout，学习率 `1e-4`。
+
+- 30,000 步训练循环耗时 **1:25:42**；包含加载和保存的训练子进程耗时 **1:27:02**。在每 100 步的日志中，主 `loss` 从 **0.404** 到 **0.095**，最小 **0.085**，前/后 10 个记录均值为 **0.272 / 0.100**。这些是训练指标，不是任务成功率。
+- 本地推理目录：`checkpoints/mujoco_multiarm_act/pretrained_model/`，含权重、配置与预/后处理归一化统计，不含优化器。权重 SHA-256：`6d90f6457a5812f74949fb5c0c52fa8bcb0db8e6cb3a233aedb561df211caaf9`。训练日志在 `checkpoints/mujoco_multiarm_act/export/train.log`。
+
+### 随机化闭环对照
+
+同一 checkpoint、相同的 **20 个未参与采集的种子 50–69**，EGL/CPU 推理，控制频率 50 Hz，每回合上限 500 步。动作块模式每 10 步重新观测并预测；融合模式每步预测，按 `exp(-0.01 × lag)` 对当前时刻的重叠动作归一化加权。`run_episode` 将上一步返回的图像和本体状态交给下一次 `act()`；记录与非记录路径均有回归测试。专家、任务真值和奖励不参与动作生成。
+
+| 执行方式 | 成功 | `grasp_miss` | `lift_miss` | 超时 |
+|---|---:|---:|---:|---:|
+| 开环执行动作块 | 0/20 | 15 | 5 | 20 |
+| Temporal Ensembling | 0/20 | 17 | 3 | 20 |
+
+[逐种子报告](benchmarks/piper-act-v6.json)。推理闭环打通，但没有观察到成功放置；仅从本结果不能判定是数据量、动作分布还是训练配置造成。另用采集过的种子 0–4 尝试录制融合模式演示，0/5 成功，不计入上表。下面是**失败录像**，不是成功示例：种子 50，`grasp_miss`，500 步。
+
+![Piper ACT 顶视与腕部的真实失败回合](assets/piper-act-failure.gif)
+
+```bash
+MUJOCO_GL=egl OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 pixi run -e lerobot python scripts/compare_act.py \
+  --robot piper --task pick_place --randomize-objects --observation-mode vision \
+  --episodes 20 --seed 50 --max-steps 500 \
+  --checkpoint checkpoints/mujoco_multiarm_act/pretrained_model --output data/act_v6_seeds50-69.json
+```
 
 ## Wheel 可移植性
 

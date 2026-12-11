@@ -124,6 +124,38 @@ def test_evaluate_passes_multimodal_observation_to_policy() -> None:
     assert report["results"][0]["steps"] == 1
 
 
+@pytest.mark.parametrize("record", [False, True])
+def test_policy_receives_latest_step_observation(record, monkeypatch) -> None:
+    env = make_env(
+        "piper",
+        "pick_place",
+        max_steps=2,
+        observation_mode="vision",
+        image_size=(16, 24),
+    )
+    step = env.step
+    returned = []
+
+    def track_step(action):
+        result = step(action)
+        returned.append(result[0])
+        return result
+
+    class FeedbackPolicy(RandomPolicy):
+        def act(self, observation):
+            if returned:
+                assert observation is returned[-1], (
+                    "policy received a stale camera/state pair"
+                )
+            return super().act(observation)
+
+    monkeypatch.setattr(env, "step", track_step)
+    try:
+        assert run_episode(env, FeedbackPolicy(), record=record).steps == 2
+    finally:
+        env.close()
+
+
 def test_infer_control_fps_validates_timestamp_cadence() -> None:
     record = EpisodeRecord(
         observations=[np.zeros(1) for _ in range(3)],

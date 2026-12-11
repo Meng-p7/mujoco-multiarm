@@ -17,15 +17,33 @@ def main() -> None:
     parser.add_argument(
         "--policy",
         default="expert",
-        help="random, expert, or a custom module:factory(env)",
+        help="random, expert, act:<checkpoint>, or a custom module:factory(env)",
     )
+    parser.add_argument("--policy-device", default="cpu")
+    parser.add_argument(
+        "--open-loop",
+        action="store_true",
+        help="execute ACT chunks without temporal ensembling",
+    )
+    parser.add_argument("--ensemble-coeff", type=float, default=0.01)
+    parser.add_argument("--action-steps", type=int)
     parser.add_argument("--output", help="optional JSON report")
     args = parser.parse_args()
     if args.episodes <= 0:
         parser.error("--episodes must be positive")
+    if args.policy.startswith("act:") and args.observation_mode != "vision":
+        parser.error("act: policies require --observation-mode vision")
 
     def policy_factory(env):
-        return load_policy(args.policy, env, seed=args.seed)
+        return load_policy(
+            args.policy,
+            env,
+            seed=args.seed,
+            device=args.policy_device,
+            temporal_ensemble=not args.open_loop,
+            ensemble_coeff=args.ensemble_coeff,
+            n_action_steps=args.action_steps,
+        )
 
     report = evaluate(
         lambda: env_from_args(args),

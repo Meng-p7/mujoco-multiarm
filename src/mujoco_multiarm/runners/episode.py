@@ -130,6 +130,7 @@ def run_episode(
             result.truncated.append(bool(truncated))
             result.infos.append(_episode_info(info, env.observation_mode))
             capture(next_observation)
+        observation = next_observation
         if render_human:
             env.render()
             viewer = getattr(env, "_viewer", None)

@@ -13,6 +13,8 @@ import numpy as np
 
 from mujoco_multiarm.experts import HandoffExpert, PickPlaceExpert
 from mujoco_multiarm.runners import make_env
+from mujoco_multiarm.runners.act import ACTPolicy
+from mujoco_multiarm.runners.episode import run_episode
 
 
 def _write_ppm(path: Path, image: np.ndarray) -> None:
@@ -141,22 +143,106 @@ def _render_piper(output_dir: Path, stride: int, fps: int) -> None:
         env.close()
 
 
+def _render_act(
+    output_dir: Path,
+    checkpoint: Path,
+    *,
+    stride: int,
+    fps: int,
+    seed: int,
+    open_loop: bool,
+    allow_failure: bool,
+) -> None:
+    env = make_env(
+        "piper",
+        "pick_place",
+        max_steps=500,
+        randomize_objects=True,
+        observation_mode="vision",
+        image_size=(240, 320),
+    )
+    try:
+        policy = ACTPolicy(
+            checkpoint,
+            device="cpu",
+            temporal_ensemble=not open_loop,
+        )
+        record = run_episode(env, policy, seed=seed)
+        if not record.success and not allow_failure:
+            raise RuntimeError(f"ACT episode did not succeed: {record.final_info}")
+        filename = "piper-act.gif" if record.success else "piper-act-failure.gif"
+        with tempfile.TemporaryDirectory(prefix="piper_act_frames_") as temporary:
+            root = Path(temporary)
+            overhead_dir = root / "overhead"
+            wrist_dir = root / "wrist"
+            overhead_dir.mkdir()
+            wrist_dir.mkdir()
+            indices = list(range(0, len(record.actions) + 1, stride))
+            if indices[-1] != len(record.actions):
+                indices.append(len(record.actions))
+            for captured, index in enumerate(indices):
+                _write_ppm(
+                    overhead_dir / f"frame_{captured:04d}.ppm",
+                    record.images["overhead_cam"][index],
+                )
+                _write_ppm(
+                    wrist_dir / f"frame_{captured:04d}.ppm",
+                    record.images["piper_wrist_cam"][index],
+                )
+            output = output_dir / filename
+            _encode_gif(
+                [
+                    overhead_dir / "frame_%04d.ppm",
+                    wrist_dir / "frame_%04d.ppm",
+                ],
+                output,
+                fps=fps,
+                composite=True,
+            )
+            print(
+                f"act: seed={seed}, {record.outcome}, reason={record.failure_reason}, "
+                f"{record.steps} steps, {len(indices)} frames -> {output}"
+            )
+    finally:
+        env.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("docs/assets"))
     parser.add_argument("--stride", type=int, default=2)
     parser.add_argument("--fps", type=int, default=25)
     parser.add_argument(
-        "--only", choices=["handoff", "piper", "all"], default="all"
+        "--only", choices=["handoff", "piper", "act", "all"], default="all"
+    )
+    parser.add_argument("--act-checkpoint", type=Path)
+    parser.add_argument("--act-seed", type=int, default=0)
+    parser.add_argument("--act-open-loop", action="store_true")
+    parser.add_argument(
+        "--act-allow-failure",
+        action="store_true",
+        help="save a failed ACT rollout as piper-act-failure.gif",
     )
     args = parser.parse_args()
     if args.stride <= 0 or args.fps <= 0:
         parser.error("--stride and --fps must be positive")
+    if args.only == "act" and args.act_checkpoint is None:
+        parser.error("--only act requires --act-checkpoint")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     if args.only in {"handoff", "all"}:
         _render_handoff(args.output_dir, args.stride, args.fps)
     if args.only in {"piper", "all"}:
         _render_piper(args.output_dir, args.stride, args.fps)
+    if args.only == "act":
+        _render_act(
+            args.output_dir,
+            args.act_checkpoint,
+            stride=args.stride,
+            fps=args.fps,
+            seed=args.act_seed,
+            open_loop=args.act_open_loop,
+            allow_failure=args.act_allow_failure,
+        )
 
 
 if __name__ == "__main__":

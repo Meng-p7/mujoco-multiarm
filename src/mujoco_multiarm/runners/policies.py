@@ -150,7 +150,16 @@ class PolicyRegistry:
         return self._factories[name](**kwargs)
 
 
-def load_policy(name: str, env, *, seed: int = 0) -> Policy:
+def load_policy(
+    name: str,
+    env,
+    *,
+    seed: int = 0,
+    device: str = "cpu",
+    temporal_ensemble: bool = True,
+    ensemble_coeff: float = 0.01,
+    n_action_steps: int | None = None,
+) -> Policy:
     """Create a built-in policy or load ``module:factory(env)``."""
 
     if name == "random":
@@ -159,9 +168,23 @@ def load_policy(name: str, env, *, seed: int = 0) -> Policy:
         from .cli import expert_from_env
 
         return ExpertPolicy(expert_from_env(env))
+    if name.startswith("act:"):
+        from .act import ACTPolicy
+
+        checkpoint = name.split(":", 1)[1]
+        if not checkpoint:
+            raise ValueError("act: policy requires a checkpoint path")
+        return ACTPolicy(
+            checkpoint,
+            device=device,
+            temporal_ensemble=temporal_ensemble,
+            ensemble_coeff=ensemble_coeff,
+            n_action_steps=n_action_steps,
+        )
     if ":" not in name:
         raise ValueError(
-            f"unknown policy {name!r}; use random, expert, or module:factory"
+            f"unknown policy {name!r}; use random, expert, act:<checkpoint>, "
+            "or module:factory"
         )
     module_name, factory_name = name.split(":", 1)
     factory = getattr(import_module(module_name), factory_name)

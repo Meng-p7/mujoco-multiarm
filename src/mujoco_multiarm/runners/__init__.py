@@ -1,5 +1,6 @@
 """Execution, evaluation, and data collection tools."""
 
+from .act import ACTPolicy, TemporalEnsembler
 from .data import HDF5Writer, read_episodes, write_episodes
 from .episode import EpisodeRecord, replay_episode, run_episode
 from .evaluation import evaluate
@@ -16,6 +17,7 @@ from .policies import (
 )
 
 __all__ = [
+    "ACTPolicy",
     "CallablePolicy",
     "ChunkedPolicy",
     "EpisodeRecord",
@@ -24,6 +26,7 @@ __all__ = [
     "Policy",
     "PolicyRegistry",
     "RandomPolicy",
+    "TemporalEnsembler",
     "TorchPolicy",
     "evaluate",
     "load_policy",

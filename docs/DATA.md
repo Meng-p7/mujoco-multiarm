@@ -97,7 +97,7 @@ Exporter 写入 `observation.state`、`action`、每路 `observation.images.*` �
 
 Policies only need `reset(observation_space, action_space)` and `act(observation)`.
 在 `full`/`proprioceptive` 模式下，`observation` 仍是原来的 `float32` 数组；在
-`vision` 模式下，它是 `{"state": float32[T, state_dim], "images": {camera: uint8[H, W, 3]}}`。
+`vision` 模式下，它是 `{"state": float32[state_dim], "images": {camera: uint8[H, W, 3]}}`。
 `run_episode()` 和 `evaluate()` 原样传递该对象，因此既有专家/随机策略无需修改，外部
 ACT 策略也可以直接消费多视角图像和纯本体状态。
 
@@ -116,3 +116,39 @@ pixi run python scripts/evaluate.py --robot piper --task pick_place \
 
 轨迹回放 API 为 `replay_episode(env, record, seed=...)`，返回实际回放产生的
 `EpisodeRecord`；`scripts/replay_demo.py` 会比较记录与实际成功结果。
+
+## Kaggle 批训练与部署
+
+`kaggle/act/` 是非交互脚本 kernel。它从 Hub 加载 `dream0906/pick_and_place`，在 T4 上训练固定步数，将 `pretrained_model/`（含归一化和反归一化统计）及日志写入 `/kaggle/working/export/` 后退出。优化器状态不在导出目录内。复现时将 `kernel-metadata.json` 中的 `id` 改为自己的 Kaggle 命名空间：
+
+```bash
+kaggle kernels push -p kaggle/act -t 14400
+kaggle kernels status <owner>/mujoco-multiarm-act
+# 状态为 COMPLETE 后，下载到 Git 已忽略的目录
+kaggle kernels output <owner>/mujoco-multiarm-act -p checkpoints/kaggle-act
+```
+
+下载后将 `checkpoints/kaggle-act/export/pretrained_model` 传给策略即可；本次评测使用的本地路径见下例。
+
+## ACT 闭环推理
+
+LeRobot ACT 权重可通过 `act:<checkpoint>` 策略名接入。策略只消费 `vision` 观测中的
+纯本体状态和顶视/腕部 RGB 图像，不读取任务特权真值：
+
+```bash
+MUJOCO_GL=egl pixi run -e lerobot python scripts/evaluate.py \
+  --robot piper --task pick_place --randomize-objects \
+  --observation-mode vision --episodes 20 \
+  --policy act:checkpoints/mujoco_multiarm_act/pretrained_model \
+  --policy-device cpu --output data/act_temporal_ensemble.json
+```
+
+默认启用指数权重 Temporal Ensembling，每个控制步都会推理并融合重叠动作块。
+`--open-loop` 切换到开环动作队列，`--ensemble-coeff` 调整 lag 权重衰减，
+`--action-steps` 可限制开环执行长度。脚本默认只为成功回合生成 `piper-act.gif`；若需保存一次实际失败的诊断录像，必须显式指定 `--act-allow-failure`，此时输出名为 `piper-act-failure.gif`。复现本次录像：
+
+```bash
+MUJOCO_GL=egl pixi run -e lerobot python scripts/render_demo_assets.py \
+  --only act --act-checkpoint checkpoints/mujoco_multiarm_act/pretrained_model \
+  --act-seed 50 --act-allow-failure --output-dir docs/assets
+```

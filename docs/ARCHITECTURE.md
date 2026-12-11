@@ -69,11 +69,13 @@
 
 - `Policy` 协议：`reset()` + `act()`。
 - `RandomPolicy`、`ExpertPolicy`、`CallablePolicy`、`ChunkedPolicy`、
-  `TorchPolicy`、`PolicyRegistry`。
+  `TorchPolicy`、`ACTPolicy`、`PolicyRegistry`。
+- `TemporalEnsembler`：对重叠 ACT 动作块按指数 lag 权重在线融合。
 - `run_episode()`：统一回合循环与轨迹记录，可同步采集多相机 RGB 和时间戳。
 - `replay_episode()`：按记录动作回放并返回实际产生的轨迹。
 - `evaluate()`：成功率、成功步数、失败类型汇总。
-- `load_policy()`：支持 `random`、`expert` 和 `module:factory(env)` 自定义策略。
+- `load_policy()`：支持 `random`、`expert`、`act:<checkpoint>` 和
+  `module:factory(env)` 自定义策略。
 - `HDF5Writer`/`read_episodes()`：增量写入与往返读取。
 - `export_lerobot()`：延迟导入 LeRobot，写出状态、动作、图像和仿真时间。
 
@@ -106,7 +108,7 @@ PY
 ## 明确边界
 
 - 平台只做纯仿真，不连接 ROS 2、MoveIt、SocketCAN 或真实硬件。
-- ACT/PPO 只定义策略与数据接口，不捆绑训练循环。
+- ACT 批训练调用可选的 LeRobot 环境；核心仿真不依赖 Torch，Git 不捆绑权重。PPO 仍由调用方提供。
 - 完整专家成功回归覆盖 YAM Peg-in-Hole、Piper/Franka Pick-and-Place，
   以及 YAM + Piper 异构双臂交接；其他组合保证环境、IK 与控制器可运行，
   不宣称同等专家成功率。

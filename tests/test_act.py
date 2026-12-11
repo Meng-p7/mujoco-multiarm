@@ -1,0 +1,126 @@
+import subprocess
+import sys
+from contextlib import nullcontext
+
+import numpy as np
+import pytest
+from gymnasium.spaces import Box
+
+from mujoco_multiarm.runners.act import ACTPolicy, TemporalEnsembler
+from mujoco_multiarm.runners.policies import load_policy
+
+
+class _FakeChunk:
+    def __init__(self, array: np.ndarray) -> None:
+        self.array = array
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self.array
+
+
+class _FakeACTPolicy:
+    def __init__(self, chunks: list[np.ndarray], n_action_steps: int) -> None:
+        self.chunks = iter(chunks)
+        self.n_action_steps = n_action_steps
+        self.config = type("Config", (), {"n_action_steps": n_action_steps})()
+        self.calls = 0
+
+    def predict_action_chunk(self, batch):
+        self.calls += 1
+        return _FakeChunk(next(self.chunks)[None, ...])
+
+
+def test_temporal_ensembler_averages_overlapping_chunks() -> None:
+    ensembler = TemporalEnsembler(chunk_size=3, action_dim=1, coeff=0.5)
+    first = np.array([[0.0], [10.0], [20.0]], dtype=np.float32)
+    second = np.array([[2.0], [12.0], [22.0]], dtype=np.float32)
+
+    np.testing.assert_allclose(ensembler.update(first), [0.0])
+    weights = np.exp(-0.5 * np.arange(2))
+    expected = (weights[0] * 2.0 + weights[1] * 10.0) / weights.sum()
+    np.testing.assert_allclose(ensembler.update(second), [expected])
+
+
+def test_temporal_ensembler_reset_clears_history() -> None:
+    ensembler = TemporalEnsembler(chunk_size=2, action_dim=2)
+    ensembler.update(np.ones((2, 2), dtype=np.float32))
+    ensembler.reset()
+    chunk = np.array([[3.0, 4.0], [5.0, 6.0]], dtype=np.float32)
+    np.testing.assert_allclose(ensembler.update(chunk), [3.0, 4.0])
+
+
+def test_temporal_ensembler_rejects_invalid_chunk() -> None:
+    ensembler = TemporalEnsembler(chunk_size=2, action_dim=3)
+    with pytest.raises(ValueError, match="expected chunk shape"):
+        ensembler.update(np.zeros((2, 4), dtype=np.float32))
+
+
+def test_core_runner_import_does_not_import_act_backend() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, mujoco_multiarm.runners; "
+            "assert 'torch' not in sys.modules and 'lerobot' not in sys.modules",
+        ],
+        check=True,
+    )
+
+
+@pytest.fixture
+def act_without_weights(monkeypatch):
+    monkeypatch.setattr(ACTPolicy, "_load_checkpoint", lambda self: None)
+    return ACTPolicy
+
+
+def test_load_policy_act_checkpoint(tmp_path, act_without_weights) -> None:
+    policy = load_policy(f"act:{tmp_path / 'model'}", object())
+    assert isinstance(policy, ACTPolicy)
+    assert policy.checkpoint == tmp_path / "model"
+
+
+def test_act_policy_open_loop_reuses_action_chunk(act_without_weights) -> None:
+    chunk = np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], dtype=np.float32)
+    policy = act_without_weights("unused", temporal_ensemble=False)
+    policy.policy = _FakeACTPolicy([chunk], n_action_steps=2)
+    policy.preprocessor = lambda batch: batch
+    policy.postprocessor = lambda action: action
+    policy.torch = type("Torch", (), {"inference_mode": staticmethod(nullcontext)})()
+    policy.action_space = Box(-1.0, 1.0, (3,))
+    policy._model_batch = lambda observation: observation
+    policy._postprocess_action = lambda action: action
+
+    np.testing.assert_allclose(policy.act({}), chunk[0])
+    np.testing.assert_allclose(policy.act({}), chunk[1])
+    assert policy.policy.calls == 1
+
+
+def test_act_policy_temporal_ensemble_queries_every_step(act_without_weights) -> None:
+    first = np.array([[0.0, 1.0], [10.0, 11.0]], dtype=np.float32)
+    second = np.array([[2.0, 3.0], [12.0, 13.0]], dtype=np.float32)
+    policy = act_without_weights("unused", temporal_ensemble=True, ensemble_coeff=0.5)
+    policy.policy = _FakeACTPolicy([first, second], n_action_steps=2)
+    policy.preprocessor = lambda batch: batch
+    policy.postprocessor = lambda action: action
+    policy.torch = type("Torch", (), {"inference_mode": staticmethod(nullcontext)})()
+    policy.action_space = Box(-100.0, 100.0, (2,))
+    policy._model_batch = lambda observation: observation
+    policy._postprocess_action = lambda action: action
+    policy._ensembler = TemporalEnsembler(2, 2, coeff=0.5)
+
+    np.testing.assert_allclose(policy.act({}), first[0])
+    weights = np.exp(-0.5 * np.arange(2))
+    expected = (weights[0] * second[0] + weights[1] * first[1]) / weights.sum()
+    np.testing.assert_allclose(policy.act({}), expected)
+    assert policy.policy.calls == 2
+
+
+def test_temporal_ensembler_rejects_negative_coeff() -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        TemporalEnsembler(chunk_size=2, action_dim=3, coeff=-0.1)
