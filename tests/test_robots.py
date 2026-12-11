@@ -4,6 +4,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from mujoco_multiarm.controllers import RobotActionAdapter
 from mujoco_multiarm.robots import load_robot_spec
 from mujoco_multiarm.scenes import SceneBuilder
 
@@ -98,13 +99,14 @@ def test_unlimited_joint_uses_infinite_limits() -> None:
     )
 
 
-def test_apply_action_clips_to_physical_joint_limits() -> None:
+def test_action_adapter_clips_to_physical_joint_limits() -> None:
     spec = load_robot_spec("franka_panda")
     builder = SceneBuilder()
     builder.add_robot(spec)
     model, data, robots = builder.compile()
     robot = robots[spec.name]
     robot.set_home()
+    adapter = RobotActionAdapter(robot, action_scale=10.0)
     joint_index = spec.joints.index("joint2")
     actuator_id = int(robot.actuator_ids[joint_index])
     model.actuator_ctrlrange[actuator_id] = [-2.8973, 2.8973]
@@ -114,7 +116,7 @@ def test_apply_action_clips_to_physical_joint_limits() -> None:
         action = np.zeros(robot.action_dim)
         action[joint_index] = direction
         for _ in range(3):
-            robot.apply_action(action, action_scale=10.0)
+            adapter.apply(action)
             assert low <= data.ctrl[actuator_id] <= high
         assert np.isclose(data.ctrl[actuator_id], expected)
 

@@ -29,7 +29,14 @@ class ManipulationTask:
     def begin_episode(self) -> None:
         """Called after reset settling and before the first policy action."""
 
-    def update(self, *, contact: bool, step_count: int) -> TaskResult:
+    def update(
+        self,
+        *,
+        contact: bool,
+        step_count: int,
+        robots=None,
+        contact_count: int | None = None,
+    ) -> TaskResult:
         raise NotImplementedError
 
     def observation(self) -> np.ndarray:

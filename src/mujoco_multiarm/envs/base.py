@@ -79,6 +79,7 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
             shape=(self.observation_dim,),
             dtype=np.float32,
         )
+        self.metadata = dict(type(self).metadata)
         self.metadata["render_fps"] = int(
             round(1.0 / (self.model.opt.timestep * self.frame_skip))
         )

@@ -1,23 +1,67 @@
+from __future__ import annotations
+
+import inspect
+
 import mujoco
 import numpy as np
 import pytest
 
 from mujoco_multiarm.envs import (
     BaseManipulationEnv,
+    HandoffTask,
     PegInHoleTask,
     PickPlaceTask,
 )
+from mujoco_multiarm.envs.tasks import ManipulationTask, TaskResult
 from mujoco_multiarm.robots import load_robot_spec
 from mujoco_multiarm.scenes import SceneBuilder
 
 
-def make_yam_env(**kwargs) -> BaseManipulationEnv:
+class StrictSignatureTask(ManipulationTask):
+    def cache_ids(self, model, data) -> None:
+        self.model = model
+        self.data = data
+
+    def reset(self, np_random: np.random.Generator) -> None:
+        pass
+
+    def update(
+        self,
+        *,
+        contact: bool,
+        step_count: int,
+        robots=None,
+        contact_count: int | None = None,
+    ) -> TaskResult:
+        self.last_update = {
+            "contact": contact,
+            "step_count": step_count,
+            "robots": robots,
+            "contact_count": contact_count,
+        }
+        return TaskResult(reward=0.0, terminated=False)
+
+    def observation(self) -> np.ndarray:
+        return np.zeros(0, dtype=np.float32)
+
+    @property
+    def observation_dim(self) -> int:
+        return 0
+
+    @property
+    def object_geom_ids(self) -> set[int]:
+        return set()
+
+
+def make_yam_env(*, frame_skip: int = 2, **kwargs) -> BaseManipulationEnv:
     builder = SceneBuilder()
     builder.add_light()
     builder.add_robot(load_robot_spec("i2rt_yam"))
     builder.add_camera()
     task = PegInHoleTask(builder)
-    return BaseManipulationEnv(builder, task, frame_skip=2, max_steps=10, **kwargs)
+    return BaseManipulationEnv(
+        builder, task, frame_skip=frame_skip, max_steps=10, **kwargs
+    )
 
 
 def make_franka_env(**kwargs) -> BaseManipulationEnv:
@@ -33,6 +77,51 @@ def make_franka_env(**kwargs) -> BaseManipulationEnv:
         settle_steps=20,
         **kwargs,
     )
+
+
+def test_metadata_is_isolated_between_instances() -> None:
+    first = make_yam_env(frame_skip=1)
+    second = make_yam_env(frame_skip=5)
+    try:
+        first_expected = round(1.0 / (first.model.opt.timestep * first.frame_skip))
+        second_expected = round(1.0 / (second.model.opt.timestep * second.frame_skip))
+        assert first.metadata is not second.metadata
+        assert first.metadata is not BaseManipulationEnv.metadata
+        assert second.metadata is not BaseManipulationEnv.metadata
+        assert first.metadata["render_fps"] == first_expected
+        assert second.metadata["render_fps"] == second_expected
+        assert first.metadata["render_fps"] != second.metadata["render_fps"]
+    finally:
+        first.close()
+        second.close()
+
+
+def test_task_update_signatures_match_base() -> None:
+    for task_type in (StrictSignatureTask, PegInHoleTask, PickPlaceTask, HandoffTask):
+        assert inspect.signature(task_type.update) == inspect.signature(
+            ManipulationTask.update
+        )
+
+
+def test_env_step_accepts_strict_task_update_signature() -> None:
+    builder = SceneBuilder()
+    builder.add_robot(load_robot_spec("i2rt_yam"))
+    task = StrictSignatureTask()
+    env = BaseManipulationEnv(builder, task, frame_skip=1, max_steps=2)
+    try:
+        env.reset(seed=0)
+        _, reward, terminated, truncated, info = env.step(
+            np.zeros(env.action_space.shape, dtype=np.float32)
+        )
+        assert reward == 0.0
+        assert not terminated and not truncated
+        assert info["step"] == 1
+        assert task.last_update["contact"] is False
+        assert task.last_update["step_count"] == 1
+        assert task.last_update["robots"] is env.robots
+        assert task.last_update["contact_count"] == env._task_contact_count()
+    finally:
+        env.close()
 
 
 def test_yam_env_reset_step_and_observation_schema() -> None:

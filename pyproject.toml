@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mujoco-multiarm"
 version = "0.1.0"
-description = "Modular, ROS-free MuJoCo manipulation platform for YAM, Piper, and Franka Panda"
+description = "Modular pure-Python MuJoCo manipulation platform for YAM, Piper, and Franka Panda"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

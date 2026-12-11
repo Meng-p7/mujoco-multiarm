@@ -157,33 +157,6 @@ class RobotInstance:
         low, high = self.model.actuator_ctrlrange[self.gripper_actuator_id]
         self.data.ctrl[self.gripper_actuator_id] = np.clip(value, low, high)
 
-    def apply_action(self, action: np.ndarray, action_scale: float) -> None:
-        action = np.asarray(action, dtype=np.float64)
-        if action.shape != (self.action_dim,):
-            raise ValueError(
-                f"{self.name}: expected action shape {(self.action_dim,)}, "
-                f"got {action.shape}"
-            )
-        if not np.all(np.isfinite(action)):
-            raise ValueError(f"{self.name}: action contains non-finite values")
-        arm_action = np.clip(action[:-1], -1.0, 1.0)
-        target = self.data.ctrl[self.actuator_ids] + action_scale * arm_action
-        low, high = self.effective_joint_limits.T
-        self.data.ctrl[self.actuator_ids] = np.clip(target, low, high)
-        grip = self.spec.gripper
-        if grip.command_mode == "delta":
-            gripper_value = (
-                self.data.ctrl[self.gripper_actuator_id]
-                + float(action[-1]) * action_scale
-            )
-        else:
-            ratio = 0.5 * (float(np.clip(action[-1], -1.0, 1.0)) + 1.0)
-            gripper_value = grip.close_ctrl + ratio * (grip.open_ctrl - grip.close_ctrl)
-        grip_low, grip_high = self.model.actuator_ctrlrange[self.gripper_actuator_id]
-        self.data.ctrl[self.gripper_actuator_id] = np.clip(
-            gripper_value, grip_low, grip_high
-        )
-
     def tcp_pose(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if self.spec.tcp.frame_type == "site":
             frame_pos = self.data.site_xpos[self.tcp_id]

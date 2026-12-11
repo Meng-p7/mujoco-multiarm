@@ -75,7 +75,7 @@ class PegInHoleTask(ManipulationTask):
         contact: bool,
         step_count: int,
         robots=None,
-        contact_count: int = 0,
+        contact_count: int | None = None,
     ) -> TaskResult:
         peg_tip = self.data.site_xpos[self.peg_tip_id]
         socket = self.data.site_xpos[self.socket_id]
