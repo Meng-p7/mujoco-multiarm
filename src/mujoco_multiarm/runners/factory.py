@@ -42,6 +42,9 @@ def make_env(
     max_steps: int | None = None,
     randomize_objects: bool = False,
     add_camera: bool = True,
+    observation_mode: str = "full",
+    image_size: tuple[int, int] = (240, 320),
+    observation_cameras: list[str] | None = None,
 ) -> BaseManipulationEnv:
     """Create a single- or multi-arm environment from robot/task names."""
 
@@ -111,4 +114,7 @@ def make_env(
         render_mode=render_mode,
         camera_name="overhead_cam" if add_camera else None,
         settle_steps=default_settle,
+        observation_mode=observation_mode,
+        image_size=image_size,
+        observation_cameras=observation_cameras,
     )

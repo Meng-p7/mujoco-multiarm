@@ -57,8 +57,9 @@ MuJoCo Multiarm 是一个面向机器人学习入门的统一仿真平台。它�
 
 ```bash
 MUJOCO_GL=egl pixi run python scripts/collect_demos.py \
-  --robot piper --task pick_place --episodes 1 \
-  --output data/piper_pick.hdf5 --record-images
+  --robot piper --task pick_place --randomize-objects \
+  --observation-mode vision --successes 1 --max-attempts 10 \
+  --output data/piper_pick.hdf5
 ```
 
 生成的 HDF5 会同步保存观测、动作、奖励、时间戳以及顶视/腕部图像。自己的算法只需实现 `reset()` 和 `act()`，或提供 `module:factory(env)`，即可接入评测。详细命令见[数据文档](docs/DATA.md)。

@@ -207,6 +207,11 @@ class PickPlaceTask(ManipulationTask):
             },
         )
 
+    def episode_metadata(self) -> dict[str, object]:
+        return {
+            "object_initial_position": self.data.xpos[self.object_body_id].copy(),
+        }
+
     def observation(self) -> np.ndarray:
         return np.concatenate(
             [

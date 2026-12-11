@@ -16,7 +16,7 @@ from ..scenes import SceneBuilder
 from .tasks import ManipulationTask
 
 
-class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
+class BaseManipulationEnv(gym.Env[np.ndarray | dict[str, object], np.ndarray]):
     """Robot-agnostic MuJoCo environment with a pluggable task."""
 
     metadata: ClassVar[dict[str, Any]] = {
@@ -37,10 +37,19 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         camera_name: str | None = None,
         render_size: tuple[int, int] = (360, 480),
         settle_steps: int = 0,
+        observation_mode: str = "full",
+        image_size: tuple[int, int] = (240, 320),
+        observation_cameras: list[str] | None = None,
     ) -> None:
         super().__init__()
         if render_mode not in (None, "rgb_array", "human"):
             raise ValueError(f"unsupported render mode: {render_mode}")
+        if observation_mode not in ("full", "proprioceptive", "vision"):
+            raise ValueError(
+                "observation_mode must be 'full', 'proprioceptive', or 'vision'"
+            )
+        if len(image_size) != 2 or min(image_size) <= 0:
+            raise ValueError("image_size must contain two positive values")
         self.builder = builder
         self.task = task
         self.model, self.data, all_robots = builder.compile()
@@ -58,6 +67,8 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         self.camera_name = camera_name
         self.render_size = render_size
         self.settle_steps = int(settle_steps)
+        self.observation_mode = observation_mode
+        self.image_size = tuple(int(value) for value in image_size)
         self._step_count = 0
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
         self._viewer = None
@@ -73,11 +84,43 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         self.action_space = spaces.Box(
             low=-1.0, high=1.0, shape=(offset,), dtype=np.float32
         )
-        self.observation_space = spaces.Box(
+        self.observation_cameras = (
+            self.camera_names()
+            if observation_cameras is None
+            else list(observation_cameras)
+        )
+        if len(set(self.observation_cameras)) != len(self.observation_cameras):
+            raise ValueError("observation_cameras must be unique")
+        unknown_cameras = set(self.observation_cameras) - set(self.camera_names())
+        if unknown_cameras:
+            raise ValueError(f"unknown observation cameras: {sorted(unknown_cameras)}")
+        if observation_mode == "vision" and not self.observation_cameras:
+            raise ValueError("vision observation mode requires at least one camera")
+        state_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(self.observation_dim,),
+            shape=(self.state_dim,),
             dtype=np.float32,
+        )
+        self.observation_space = (
+            spaces.Dict(
+                {
+                    "state": state_space,
+                    "images": spaces.Dict(
+                        {
+                            name: spaces.Box(
+                                low=0,
+                                high=255,
+                                shape=(*self.image_size, 3),
+                                dtype=np.uint8,
+                            )
+                            for name in self.observation_cameras
+                        }
+                    ),
+                }
+            )
+            if observation_mode == "vision"
+            else state_space
         )
         self.metadata = dict(type(self).metadata)
         self.metadata["render_fps"] = int(
@@ -85,9 +128,18 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         )
 
     @property
+    def robot_state_dim(self) -> int:
+        return sum(2 * len(robot.joint_ids) + 8 for robot in self.robots.values())
+
+    @property
+    def state_dim(self) -> int:
+        if self.observation_mode == "full":
+            return self.robot_state_dim + self.task.observation_dim
+        return self.robot_state_dim
+
+    @property
     def observation_dim(self) -> int:
-        robot_dim = sum(2 * len(robot.joint_ids) + 8 for robot in self.robots.values())
-        return robot_dim + self.task.observation_dim
+        return self.state_dim
 
     def observation_names(self) -> list[str]:
         names: list[str] = []
@@ -97,7 +149,8 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
             names.extend(f"{name}.tcp.position.{axis}" for axis in "xyz")
             names.extend(f"{name}.tcp.quaternion.{axis}" for axis in "wxyz")
             names.append(f"{name}.gripper.opening")
-        names.extend(f"task.{index}" for index in range(self.task.observation_dim))
+        if self.observation_mode == "full":
+            names.extend(f"task.{index}" for index in range(self.task.observation_dim))
         return names
 
     def action_names(self) -> list[str]:
@@ -112,7 +165,7 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
 
         return self._action_slices[robot_name]
 
-    def _get_obs(self) -> np.ndarray:
+    def _get_obs(self) -> np.ndarray | dict[str, object]:
         parts: list[np.ndarray] = []
         for robot in self.robots.values():
             position, _, quaternion = robot.tcp_pose()
@@ -125,8 +178,18 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
                     np.array([robot.gripper_opening]),
                 ]
             )
-        parts.append(self.task.observation())
-        return np.concatenate(parts).astype(np.float32)
+        if self.observation_mode == "full":
+            parts.append(self.task.observation())
+        state = np.concatenate(parts).astype(np.float32)
+        if self.observation_mode != "vision":
+            return state
+        return {
+            "state": state,
+            "images": {
+                name: self.render_camera(name, *self.image_size).copy()
+                for name in self.observation_cameras
+            },
+        }
 
     def _task_contact_count(self) -> int:
         """Count distinct finger bodies touching a task object."""
@@ -152,7 +215,7 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
         *,
         seed: int | None = None,
         options: dict[str, Any] | None = None,
-    ) -> tuple[np.ndarray, dict[str, Any]]:
+    ) -> tuple[np.ndarray | dict[str, object], dict[str, Any]]:
         super().reset(seed=seed)
         mujoco.mj_resetData(self.model, self.data)
         for robot in self.robots.values():
@@ -167,7 +230,7 @@ class BaseManipulationEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def step(
         self, action: np.ndarray
-    ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
+    ) -> tuple[np.ndarray | dict[str, object], float, bool, bool, dict[str, Any]]:
         action = np.asarray(action, dtype=np.float32)
         if action.shape != self.action_space.shape:
             raise ValueError(

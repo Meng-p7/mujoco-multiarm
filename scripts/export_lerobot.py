@@ -13,7 +13,11 @@ def main() -> None:
     parser.add_argument("input", help="HDF5 file produced by collect_demos.py")
     parser.add_argument("--repo-id", required=True)
     parser.add_argument("--root", help="local LeRobot dataset root")
-    parser.add_argument("--fps", type=int, default=25)
+    parser.add_argument(
+        "--fps",
+        type=int,
+        help="override the FPS inferred from HDF5 control timestamps",
+    )
     parser.add_argument("--push-to-hub", action="store_true")
     args = parser.parse_args()
     dataset = export_lerobot(
@@ -23,7 +27,7 @@ def main() -> None:
         fps=args.fps,
         push_to_hub=args.push_to_hub,
     )
-    print(f"LeRobot dataset written to {dataset.root}")
+    print(f"LeRobot dataset written to {dataset.root} at {dataset.meta.info.fps} FPS")
 
 
 if __name__ == "__main__":

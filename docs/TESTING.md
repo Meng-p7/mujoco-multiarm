@@ -15,11 +15,11 @@
 
 ```bash
 MUJOCO_GL=egl pixi run pytest -q
-pixi run ruff check src tests scripts examples
+pixi run ruff check src tests scripts
 ```
 
-当前核心结果：**69 passed, 1 skipped**。跳过项是可选 LeRobot 导出测试，默认环境
-未安装 LeRobot；该可选测试已单独实际运行并通过（**1 passed**）。
+当前核心结果：**75 passed, 1 skipped**。跳过项是可选 LeRobot 导出测试，默认环境
+未安装 LeRobot；在 LeRobot 环境中运行完整套件结果为 **77 passed**。
 
 覆盖内容：
 
@@ -80,9 +80,19 @@ LeRobot 0.7 已实际验证：Piper 124 步成功回合的 HDF5 导出到
 `/tmp/piper_lerobot`，包含 `observation.state`、`action`、两路
 `observation.images.*`、`simulation_time` 与 `meta/info.json`。可选 feature 固定
 `datasets==4.8.0`、`pyarrow==21.0.0`、`pandas==2.3.3`、`fsspec==2026.2.0`。
-在默认 Python 中加载 LeRobot site-packages 的单独可选测试已通过；直接在整个
-LeRobot 环境运行完整 pytest 会触发本机 Torch/Triton 二进制 SIGSEGV，因此不作为
-核心验收命令。
+完整 LeRobot 环境回归结果为 **77 passed**。
+
+## Piper 视觉数据链路验收
+
+- CLI 随机化专家评估：`--robot piper --task pick_place --randomize-objects
+  --policy expert --episodes 20 --seed 0`，结果 **20/20 成功**，平均成功步数
+  122.95。
+- EGL 采集：`--observation-mode vision --successes 50 --max-attempts 100`，
+  实际 50 次尝试获得 50 条成功轨迹，共 6143 帧。
+- HDF5：状态 20 维、动作 7 维、顶视与腕部图像均为 `240×320×3`、控制频率
+  50 FPS；50 个随机种子对应 50 个不同物体初始位置。
+- LeRobot：`dream0906/pick_and_place`，50 episodes / 6143 frames / 50 FPS，
+  已推送至 Hugging Face Hub；数据集特征不包含物体或目标特权字段。
 
 ## Wheel 可移植性
 

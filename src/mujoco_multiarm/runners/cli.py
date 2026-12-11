@@ -29,6 +29,19 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--frame-skip", type=int, default=10)
     parser.add_argument("--action-scale", type=float, default=0.05)
     parser.add_argument("--max-steps", type=int)
+    parser.add_argument(
+        "--randomize-objects",
+        action="store_true",
+        help="randomize task object positions at reset",
+    )
+    parser.add_argument(
+        "--observation-mode",
+        choices=("full", "proprioceptive", "vision"),
+        default="full",
+        help="full simulator state, robot-only state, or state plus RGB images",
+    )
+    parser.add_argument("--image-height", type=int, default=240)
+    parser.add_argument("--image-width", type=int, default=320)
     render = parser.add_mutually_exclusive_group()
     render.add_argument("--render", action="store_true", help="open the MuJoCo GUI")
     render.add_argument("--no-render", action="store_false", dest="render")
@@ -43,6 +56,9 @@ def env_from_args(args: argparse.Namespace):
         frame_skip=args.frame_skip,
         action_scale=args.action_scale,
         max_steps=args.max_steps,
+        randomize_objects=args.randomize_objects,
+        observation_mode=args.observation_mode,
+        image_size=(args.image_height, args.image_width),
     )
 
 

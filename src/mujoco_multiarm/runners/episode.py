@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -52,6 +53,19 @@ class EpisodeRecord:
         return None if reason is None else str(reason)
 
 
+def _state_vector(observation: Any) -> np.ndarray:
+    if isinstance(observation, Mapping):
+        return np.asarray(observation["state"], dtype=np.float32)
+    return np.asarray(observation, dtype=np.float32)
+
+
+def _episode_info(info: dict[str, Any], observation_mode: str) -> dict[str, Any]:
+    if observation_mode == "full":
+        return dict(info)
+    safe_keys = {"success", "is_success", "step", "failure_reason", "dropped"}
+    return {key: value for key, value in info.items() if key in safe_keys}
+
+
 def run_episode(
     env,
     policy: Policy,
@@ -64,46 +78,58 @@ def run_episode(
 ) -> EpisodeRecord:
     observation, info = env.reset(seed=seed)
     policy.reset(env.observation_space, env.action_space)
+    control_dt = float(env.model.opt.timestep * env.frame_skip)
+    episode_metadata = dict(metadata or {})
+    episode_metadata.setdefault("seed", int(seed))
+    episode_metadata.setdefault("control_dt", control_dt)
+    episode_metadata.setdefault("control_fps", 1.0 / control_dt)
+    episode_metadata.update(env.task.episode_metadata())
     result = EpisodeRecord(
         observation_names=env.observation_names(),
         action_names=env.action_names(),
-        metadata=dict(metadata or {}),
+        metadata=episode_metadata,
     )
+    multimodal = isinstance(observation, Mapping)
     if cameras:
         unknown = set(cameras) - set(env.camera_names())
         if unknown:
             raise ValueError(f"unknown cameras: {sorted(unknown)}")
-        result.images = {name: [] for name in cameras}
+        record_cameras = list(cameras)
+    elif multimodal:
+        record_cameras = list(observation["images"])
+    else:
+        record_cameras = []
+    result.images = {name: [] for name in record_cameras}
     render_human = env.render_mode == "human"
     render_period = 1.0 / float(env.metadata.get("render_fps", 60))
 
-    def capture() -> None:
+    def capture(current_observation: Any) -> None:
         if not record:
             return
         result.timestamps.append(float(env.data.time))
         for name in result.images:
-            result.images[name].append(
-                env.render_camera(name, image_size[0], image_size[1]).copy()
-            )
+            if isinstance(current_observation, Mapping):
+                image = current_observation["images"][name]
+            else:
+                image = env.render_camera(name, image_size[0], image_size[1])
+            result.images[name].append(np.asarray(image, dtype=np.uint8).copy())
 
     if record:
-        result.observations.append(np.asarray(observation, dtype=np.float32).copy())
-        capture()
+        result.observations.append(_state_vector(observation).copy())
+        capture(observation)
     while True:
         action = np.asarray(policy.act(observation), dtype=np.float32)
         next_observation, reward, terminated, truncated, info = env.step(action)
         result.total_steps += 1
-        result.final_info = dict(info)
+        result.final_info = _episode_info(info, env.observation_mode)
         if record:
-            result.observations.append(
-                np.asarray(next_observation, dtype=np.float32).copy()
-            )
+            result.observations.append(_state_vector(next_observation).copy())
             result.actions.append(action.copy())
             result.rewards.append(float(reward))
             result.terminated.append(bool(terminated))
             result.truncated.append(bool(truncated))
-            result.infos.append(dict(info))
-            capture()
+            result.infos.append(_episode_info(info, env.observation_mode))
+            capture(next_observation)
         if render_human:
             env.render()
             viewer = getattr(env, "_viewer", None)
@@ -133,16 +159,20 @@ def replay_episode(
         metadata={"replay_of": dict(record.metadata)},
         images={name: [] for name in cameras or []},
     )
+    if isinstance(observation, Mapping) and not result.images:
+        result.images = {name: [] for name in observation["images"]}
 
-    def capture() -> None:
+    def capture(current_observation: Any) -> None:
         result.timestamps.append(float(env.data.time))
         for name in result.images:
-            result.images[name].append(
-                env.render_camera(name, image_size[0], image_size[1]).copy()
-            )
+            if isinstance(current_observation, Mapping):
+                image = current_observation["images"][name]
+            else:
+                image = env.render_camera(name, image_size[0], image_size[1])
+            result.images[name].append(np.asarray(image, dtype=np.uint8).copy())
 
-    result.observations.append(np.asarray(observation, dtype=np.float32).copy())
-    capture()
+    result.observations.append(_state_vector(observation).copy())
+    capture(observation)
     for action in record.actions:
         action = np.asarray(action, dtype=np.float32)
         if action.shape != env.action_space.shape:
@@ -151,17 +181,15 @@ def replay_episode(
                 f"environment action shape {env.action_space.shape}"
             )
         next_observation, reward, terminated, truncated, info = env.step(action)
-        result.observations.append(
-            np.asarray(next_observation, dtype=np.float32).copy()
-        )
+        result.observations.append(_state_vector(next_observation).copy())
         result.actions.append(action.copy())
         result.rewards.append(float(reward))
         result.terminated.append(bool(terminated))
         result.truncated.append(bool(truncated))
-        result.infos.append(dict(info))
-        result.final_info = dict(info)
+        result.infos.append(_episode_info(info, env.observation_mode))
+        result.final_info = _episode_info(info, env.observation_mode)
         result.total_steps += 1
-        capture()
+        capture(next_observation)
         if render:
             env.render()
         if terminated or truncated:

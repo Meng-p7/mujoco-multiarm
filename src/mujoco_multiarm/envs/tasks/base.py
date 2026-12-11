@@ -42,6 +42,11 @@ class ManipulationTask:
     def observation(self) -> np.ndarray:
         raise NotImplementedError
 
+    def episode_metadata(self) -> dict[str, Any]:
+        """Return non-observation details to persist with a trajectory."""
+
+        return {}
+
     @property
     def observation_dim(self) -> int:
         raise NotImplementedError

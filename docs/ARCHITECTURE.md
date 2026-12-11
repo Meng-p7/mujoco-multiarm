@@ -20,8 +20,10 @@
 - `absolute`：`-1` 关闭、`+1` 打开，中间值线性映射。
 - `delta`：按 `action_scale` 增量修改执行器目标，兼容 YAM 原专家语义。
 
-观测由每个机器人的 `qpos/qvel/TCP pose/gripper opening` 与任务状态拼接，
-并可通过 `observation_names()` 获取完整 schema。
+观测默认由每个机器人的 `qpos/qvel/TCP pose/gripper opening` 与任务状态拼接，
+并可通过 `observation_names()` 获取完整 schema。`observation_mode="proprioceptive"`
+移除任务状态；`observation_mode="vision"` 进一步返回
+`{"state": proprioceptive, "images": {camera: rgb}}`，用于无特权信息的视觉策略。
 
 ## 2. Scenes：程序化构建
 

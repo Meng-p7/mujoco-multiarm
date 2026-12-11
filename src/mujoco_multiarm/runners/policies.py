@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from importlib import import_module
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
+
+Observation = np.ndarray | Mapping[str, Any]
 
 
 @runtime_checkable
 class Policy(Protocol):
     def reset(self, observation_space, action_space) -> None: ...
 
-    def act(self, observation: np.ndarray) -> np.ndarray: ...
+    def act(self, observation: Observation) -> np.ndarray: ...
 
 
 class RandomPolicy:
@@ -27,7 +29,7 @@ class RandomPolicy:
         self.action_space = action_space
         self._rng = np.random.default_rng(self.seed)
 
-    def act(self, observation: np.ndarray) -> np.ndarray:
+    def act(self, observation: Observation) -> np.ndarray:
         return self._rng.uniform(-1.0, 1.0, size=self.action_space.shape).astype(
             np.float32
         )
@@ -44,7 +46,7 @@ class ExpertPolicy:
         self._step = 0
         self.expert.reset()
 
-    def act(self, observation: np.ndarray) -> np.ndarray:
+    def act(self, observation: Observation) -> np.ndarray:
         action = self.expert.predict(self._step)
         self._step += 1
         return action
@@ -58,7 +60,7 @@ class CallablePolicy:
         self.observation_space = observation_space
         self.action_space = action_space
 
-    def act(self, observation: np.ndarray) -> np.ndarray:
+    def act(self, observation: Observation) -> np.ndarray:
         action = np.asarray(self.fn(observation), dtype=np.float32)
         return np.clip(action, self.action_space.low, self.action_space.high)
 
@@ -74,7 +76,7 @@ class ChunkedPolicy:
         self.action_space = action_space
         self._actions.clear()
 
-    def act(self, observation: np.ndarray) -> np.ndarray:
+    def act(self, observation: Observation) -> np.ndarray:
         if not self._actions:
             chunk = np.asarray(self.policy(observation), dtype=np.float32)
             if chunk.ndim == 1:
@@ -117,7 +119,7 @@ class TorchPolicy:
         self.model.to(self.device)
         self.model.eval()
 
-    def act(self, observation: np.ndarray) -> np.ndarray:
+    def act(self, observation: Observation) -> np.ndarray:
         import torch
 
         with torch.no_grad():
