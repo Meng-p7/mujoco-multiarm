@@ -43,8 +43,22 @@ def test_temporal_ensembler_averages_overlapping_chunks() -> None:
 
     np.testing.assert_allclose(ensembler.update(first), [0.0])
     weights = np.exp(-0.5 * np.arange(2))
-    expected = (weights[0] * 2.0 + weights[1] * 10.0) / weights.sum()
+    expected = (weights[0] * 10.0 + weights[1] * 2.0) / weights.sum()
     np.testing.assert_allclose(ensembler.update(second), [expected])
+
+
+def test_temporal_ensembler_50_step_warmup_and_rollover() -> None:
+    size = 50
+    chunks = np.random.default_rng(7).normal(size=(65, size, 7)).astype(np.float32)
+    ensembler = TemporalEnsembler(size, 7, coeff=0.01)
+    for t, chunk in enumerate(chunks):
+        origins = np.arange(max(0, t - size + 1), t + 1)
+        expected = np.average(
+            chunks[origins, t - origins],
+            axis=0,
+            weights=np.exp(-0.01 * np.arange(len(origins))),
+        )
+        np.testing.assert_allclose(ensembler.update(chunk), expected, atol=2e-7)
 
 
 def test_temporal_ensembler_reset_clears_history() -> None:
@@ -85,20 +99,23 @@ def test_load_policy_act_checkpoint(tmp_path, act_without_weights) -> None:
     assert policy.checkpoint == tmp_path / "model"
 
 
-def test_act_policy_open_loop_reuses_action_chunk(act_without_weights) -> None:
-    chunk = np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], dtype=np.float32)
+@pytest.mark.parametrize("size", [2, 50])
+def test_act_policy_open_loop_reuses_action_chunk(act_without_weights, size) -> None:
+    chunk = np.linspace(0.1, 0.9, size * 7, dtype=np.float32).reshape(size, 7)
     policy = act_without_weights("unused", temporal_ensemble=False)
-    policy.policy = _FakeACTPolicy([chunk], n_action_steps=2)
+    policy.policy = _FakeACTPolicy([chunk, -chunk], n_action_steps=size)
     policy.preprocessor = lambda batch: batch
     policy.postprocessor = lambda action: action
     policy.torch = type("Torch", (), {"inference_mode": staticmethod(nullcontext)})()
-    policy.action_space = Box(-1.0, 1.0, (3,))
+    policy.action_space = Box(-1.0, 1.0, (7,))
     policy._model_batch = lambda observation: observation
     policy._postprocess_action = lambda action: action
 
-    np.testing.assert_allclose(policy.act({}), chunk[0])
-    np.testing.assert_allclose(policy.act({}), chunk[1])
+    for expected in chunk:
+        np.testing.assert_allclose(policy.act({}), expected)
     assert policy.policy.calls == 1
+    np.testing.assert_allclose(policy.act({}), -chunk[0])
+    assert policy.policy.calls == 2
 
 
 def test_act_policy_temporal_ensemble_queries_every_step(act_without_weights) -> None:
@@ -116,7 +133,7 @@ def test_act_policy_temporal_ensemble_queries_every_step(act_without_weights) ->
 
     np.testing.assert_allclose(policy.act({}), first[0])
     weights = np.exp(-0.5 * np.arange(2))
-    expected = (weights[0] * second[0] + weights[1] * first[1]) / weights.sum()
+    expected = (weights[0] * first[1] + weights[1] * second[0]) / weights.sum()
     np.testing.assert_allclose(policy.act({}), expected)
     assert policy.policy.calls == 2
 

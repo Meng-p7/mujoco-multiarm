@@ -62,6 +62,28 @@ def test_piper_pick_place_expert_completes_episode() -> None:
         env.close()
 
 
+def test_piper_close_duration_depends_on_grasp() -> None:
+    env = make_env("piper", "pick_place", randomize_objects=True)
+    durations = []
+    try:
+        for seed in (0, 5):
+            env.reset(seed=seed)
+            expert = PickPlaceExpert(env)
+            expert.reset()
+            close_steps = 0
+            for step in range(env.max_steps):
+                close_steps += expert.PHASE_NAMES[expert._phase] == "close"
+                _, _, terminated, truncated, info = env.step(expert.predict(step))
+                if terminated or truncated:
+                    break
+            assert info["success"]
+            assert 1 < close_steps < 25
+            durations.append(close_steps)
+        assert durations[0] != durations[1]
+    finally:
+        env.close()
+
+
 def test_heterogeneous_handoff_expert_completes_episode() -> None:
     env = make_env(["yam", "piper"], "handoff", max_steps=500)
     original_step = mujoco.mj_step

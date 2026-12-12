@@ -17,7 +17,8 @@ EXPORT = WORKING / "export"
 TRAIN_DIR = Path("/kaggle/tmp/mujoco_multiarm_act")
 STEPS = 30_000
 BATCH_SIZE = 8
-CHUNK_SIZE = 10
+CHUNK_SIZE = 50
+DATASET_REVISION = "a10aeeb9b0233bb7fe3e1d78f4d67b3373b3ba04"
 
 
 def run_logged(command: list[str], log_path: Path) -> float:
@@ -64,6 +65,16 @@ def main() -> None:
     if TRAIN_DIR.exists():
         raise FileExistsError(f"training directory already exists: {TRAIN_DIR}")
     EXPORT.mkdir(parents=True, exist_ok=False)
+    gpu_names = (
+        subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True
+        )
+        .strip()
+        .splitlines()
+    )
+    if not gpu_names or "T4" not in gpu_names[0]:
+        raise RuntimeError(f"expected a T4 for v7, found {gpu_names}")
+    print(f"GPU: {gpu_names}; dataset revision: {DATASET_REVISION}", flush=True)
 
     print("Installing LeRobot 0.7...", flush=True)
     run_logged(
@@ -81,6 +92,7 @@ def main() -> None:
     command = [
         "lerobot-train",
         "--dataset.repo_id=dream0906/pick_and_place",
+        f"--dataset.revision={DATASET_REVISION}",
         "--policy.type=act",
         f"--policy.chunk_size={CHUNK_SIZE}",
         f"--policy.n_action_steps={CHUNK_SIZE}",
@@ -120,6 +132,8 @@ def main() -> None:
     ]
     summary = {
         "dataset": "dream0906/pick_and_place",
+        "dataset_revision": DATASET_REVISION,
+        "gpu_names": gpu_names,
         "policy": "act",
         "steps": STEPS,
         "batch_size": BATCH_SIZE,

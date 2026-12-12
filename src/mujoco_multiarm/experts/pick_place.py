@@ -29,6 +29,9 @@ class PickPlaceExpert:
     POS_TOL = 0.012
     ROT_TOL = 0.15
     MAX_PHASE_STEPS = 100
+    CLOSE_MIN_STEPS = 8
+    CLOSE_STABLE_STEPS = 3
+    CLOSE_SPEED_IN_STROKES_PER_SECOND = 0.5
 
     def __init__(
         self,
@@ -153,7 +156,20 @@ class PickPlaceExpert:
 
         self._phase_steps += 1
         if self._phase == 3:
-            if self._phase_steps >= 60:
+            # The second finger may only contact the cube as it leaves the table.
+            # Detect settled finger joints, not a required bilateral contact.
+            dofs = self.robot.model.jnt_dofadr[self.robot.gripper_joint_ids]
+            grip = self.robot.spec.gripper
+            stroke = abs(grip.open_position - grip.close_position)
+            speed = np.max(np.abs(self.robot.data.qvel[dofs]))
+            if (
+                self._phase_steps >= self.CLOSE_MIN_STEPS
+                and speed <= self.CLOSE_SPEED_IN_STROKES_PER_SECOND * stroke
+            ):
+                self._settle_steps += 1
+            else:
+                self._settle_steps = 0
+            if self._settle_steps >= self.CLOSE_STABLE_STEPS:
                 object_pos = self.robot.data.xpos[self.task.object_body_id]
                 # Store the locked offset in the TCP frame so it follows wrist rotation.
                 self._grasp_offset = actual_rot.T @ (object_pos - actual_pos)

@@ -13,7 +13,7 @@ from .policies import Observation
 
 
 class TemporalEnsembler:
-    """Average overlapping action chunks with exponentially decaying lag weights."""
+    """Fuse current-action predictions with weights decaying from oldest to newest."""
 
     def __init__(self, chunk_size: int, action_dim: int, coeff: float = 0.01) -> None:
         if chunk_size <= 0 or action_dim <= 0:
@@ -39,8 +39,9 @@ class TemporalEnsembler:
         self._chunks.append(chunk.copy())
         weighted = np.zeros(self.action_dim, dtype=np.float32)
         weight_sum = 0.0
-        for lag, previous in enumerate(reversed(self._chunks)):
-            weight = float(self.weights[lag])
+        for index, previous in enumerate(self._chunks):
+            lag = len(self._chunks) - 1 - index
+            weight = float(self.weights[index])
             weighted += weight * previous[lag]
             weight_sum += weight
         return weighted / weight_sum
