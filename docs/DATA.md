@@ -67,8 +67,8 @@ pixi run python scripts/collect_demos.py \
 ```bash
 MUJOCO_GL=egl pixi run python scripts/collect_demos.py \
   --robot piper --task pick_place --randomize-objects \
-  --observation-mode vision --successes 50 --max-attempts 100 \
-  --output data/piper_pick_place_50.hdf5
+  --observation-mode vision --successes 5 --max-attempts 20 \
+  --output data/piper_vision.hdf5
 ```
 
 ## LeRobot export
@@ -128,7 +128,7 @@ kaggle kernels status <owner>/mujoco-multiarm-act
 kaggle kernels output <owner>/mujoco-multiarm-act -p checkpoints/kaggle-act
 ```
 
-下载后将 `checkpoints/kaggle-act/export/pretrained_model` 传给策略即可；本次评测使用的本地路径见下例。
+下载后将 `checkpoints/kaggle-act/export/pretrained_model` 传给策略即可。下例中的 `MODEL` 可以换成其他本地 ACT 推理目录。
 
 ## ACT 闭环推理
 
@@ -136,19 +136,13 @@ LeRobot ACT 权重可通过 `act:<checkpoint>` 策略名接入。策略只消费
 纯本体状态和顶视/腕部 RGB 图像，不读取任务特权真值：
 
 ```bash
+MODEL=checkpoints/kaggle-act/export/pretrained_model
 MUJOCO_GL=egl pixi run -e lerobot python scripts/evaluate.py \
   --robot piper --task pick_place --randomize-objects \
   --observation-mode vision --episodes 20 \
-  --policy act:checkpoints/mujoco_multiarm_act/pretrained_model \
-  --policy-device cpu --output data/act_temporal_ensemble.json
+  --policy "act:$MODEL" --policy-device cpu --output data/act_temporal_ensemble.json
 ```
 
 默认启用指数权重 Temporal Ensembling，每个控制步都会推理并融合重叠动作块。
 `--open-loop` 切换到开环动作队列，`--ensemble-coeff` 调整 lag 权重衰减，
-`--action-steps` 可限制开环执行长度。脚本默认只为成功回合生成 `piper-act.gif`；若需保存一次实际失败的诊断录像，必须显式指定 `--act-allow-failure`，此时输出名为 `piper-act-failure.gif`。复现本次录像：
-
-```bash
-MUJOCO_GL=egl pixi run -e lerobot python scripts/render_demo_assets.py \
-  --only act --act-checkpoint checkpoints/mujoco_multiarm_act/pretrained_model \
-  --act-seed 50 --act-allow-failure --output-dir docs/assets
-```
+`--action-steps` 可限制开环执行长度。`scripts/render_demo_assets.py --only act` 可录制回合；默认要求任务成功，`--act-allow-failure` 允许保存诊断录像。历史训练、评测结果和对应的录制命令统一见[实验日志](EXPERIMENTS.md)。

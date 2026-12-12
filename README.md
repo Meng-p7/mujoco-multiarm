@@ -13,13 +13,13 @@
   <img src="docs/assets/handoff.gif" width="720" alt="YAM 与 Piper 真实双臂交接仿真">
 </p>
 
-<p align="center"><em>真实运行：YAM + Piper 异构双臂交接，seed 0，307 步完成。</em></p>
+<p align="center"><em>YAM 与 Piper 在仿真工作台上交接物体。</em></p>
 
 <p align="center">
   <a href="#项目介绍">项目介绍</a> ·
   <a href="#功能展示">功能</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#已验证成果">成果</a> ·
+  <a href="#支持范围">支持范围</a> ·
   <a href="#扩展与文档">文档</a>
 </p>
 
@@ -47,14 +47,6 @@ MuJoCo Multiarm 是一个面向机器人学习入门的统一仿真平台。它�
 
 ![Piper 单臂抓取真实运行](docs/assets/piper-pick-place.gif)
 
-### 视觉 ACT 的实测结果
-
-[50 条专家演示](https://huggingface.co/datasets/dream0906/pick_and_place)已用于 Kaggle T4 批训练。部署后的 ACT 每次预测只读顶视/腕部 RGB 和机器人本体状态。在采集之外的种子 50–69 上，开环动作块和逐步融合各运行 20 回合，均为 **0/20 成功**。
-
-下图是融合模式的实际失败回合（种子 50）：夹爪没有抓住方块，500 步超时。[逐种子结果与复现命令](docs/TESTING.md#随机化闭环对照)。
-
-![ACT 闭环失败录像：顶视与腕部，seed 50](docs/assets/piper-act-failure.gif)
-
 ### 用控制台观察和操作
 
 控制台把相机画面、机器人状态和运行控制放在同一个窗口里。选择机器人和任务后，可以开始、暂停、单步或重置，并查看关节、夹爪、末端位置和运动轨迹。
@@ -70,7 +62,7 @@ MUJOCO_GL=egl pixi run python scripts/collect_demos.py \
   --output data/piper_pick.hdf5
 ```
 
-生成的 HDF5 会同步保存观测、动作、奖励、时间戳以及顶视/腕部图像。自己的算法只需实现 `reset()` 和 `act()`，或提供 `module:factory(env)`，即可接入评测。详细命令见[数据文档](docs/DATA.md)。
+生成的 HDF5 会同步保存观测、动作、奖励、时间戳和顶视/腕部图像。你可以采集自己的数据，也可使用[公开的 Piper 演示数据集](https://huggingface.co/datasets/dream0906/pick_and_place)在 Kaggle 训练 ACT，再将 checkpoint 接回仿真。视觉策略只读取两路 RGB 和机器人本体状态。自定义策略通过 `reset()`、`act()` 和 `module:factory(env)` 接入，详见[数据与策略指南](docs/DATA.md)。
 
 ---
 
@@ -94,11 +86,7 @@ pixi install
 pixi run demo
 ```
 
-这个命令不打开窗口。Piper 会完成抓取、抬升、搬运和释放，终端输出：
-
-```text
-episode 0: success, steps=124
-```
+这个命令不打开窗口。Piper 脚本专家会依次执行抓取、抬升、搬运和释放；终端显示回合结果与控制步数。
 
 ### 3. 打开 MuJoCo 可视化窗口
 
@@ -128,33 +116,17 @@ pixi run console
 pixi run handoff
 ```
 
-YAM 先把物体送到中央交接区，Piper 再抓取并放置到另一侧。成功时会输出：
-
-```text
-episode 0: success, steps=307
-```
+YAM 先把物体送到中央交接区，Piper 再抓取并放置到另一侧。
 
 > 无桌面服务器：使用 `MUJOCO_GL=egl pixi run demo`。`--render` 和控制台需要可用的桌面/OpenGL 环境；控制台的无头冒烟命令见[验证记录](docs/TESTING.md)。
 
 ---
 
-## 已验证成果
+## 支持范围
 
-以下结果均来自脚本专家的真实成功回合，种子为 0。
-
-| 机器人 | 任务 | 验证结果 |
-|---|---|---|
-| I2RT YAM | Peg-in-Hole | 142 步成功 |
-| AgileX Piper | Pick-and-Place | 124 步成功 |
-| Franka Panda | Pick-and-Place | 147 步成功 |
-| YAM + Piper | 异构双臂交接 | 307 步成功，两臂均真实接触、抓取和抬升 |
-
-三种机器人的两种单臂任务都通过 Gymnasium `reset/step` 回归。其他机器人/任务组合保证环境、IK 与控制器可运行，但不宣称同等专家成功率。
-
-### 验证边界
+内置脚本专家示例包括 YAM 插销、Piper 与 Franka 单臂抓取放置，以及 YAM + Piper 双臂交接。三种机械臂都可以运行两种单臂任务的 Gymnasium `reset/step` 接口；接口可运行并不代表该组合已有完整专家演示。
 
 - 平台只做纯仿真，不连接真实硬件。
-- 完整专家成功只覆盖上表列出的组合。
 - ACT 提供 Kaggle 批训练和可选 LeRobot 推理；模型权重不提交到 Git。PPO 仅提供策略接入接口。
 - 默认测试环境验证 EGL RGB；Tk 控制台已通过 Xvfb 实际启动和截图检查，不同桌面环境的外观可能略有差异。
 - LeRobot 是可选功能，不进入核心仿真依赖。
@@ -173,7 +145,8 @@ episode 0: success, steps=307
 |---|---|
 | [架构与扩展](docs/ARCHITECTURE.md) | 机器人、场景、任务、控制器和策略的组织方式 |
 | [数据采集与导出](docs/DATA.md) | HDF5 格式、LeRobot 导出和策略接口 |
-| [验证记录](docs/TESTING.md) | 测试结果、命令行冒烟、wheel 与 GUI 验证边界 |
+| [工程验证](docs/TESTING.md) | 自动化回归、命令行冒烟、wheel 与 GUI 验证边界 |
+| [实验日志](docs/EXPERIMENTS.md) | 专家演示、数据采集与策略训练评测的设置、结果和复现方法 |
 | [可运行示例](examples/) | YAM 插销、Franka 抓取和异构场景示例 |
 
 开发验证：
