@@ -1,0 +1,49 @@
+{
+  "selection_seeds": [
+    80,
+    99
+  ],
+  "episodes_per_mode": 20,
+  "model_sha256": "621d53bcce6ee450a4935159bcc73b499d39c566cf2b26ce2b5180822d873fed",
+  "checkpoint": "checkpoints/mujoco_multiarm_act_v7/export/pretrained_model",
+  "te_ranking_order": [
+    "successes (descending)",
+    "grasp_miss + lift_miss (ascending)",
+    "mean_success_steps (ascending)",
+    "window (ascending)",
+    "coeff (ascending)"
+  ],
+  "ranked_newest_te_reports": [
+    "piper-act-v7-te-newest-w25-c0.05-seeds80-99.json",
+    "piper-act-v7-te-newest-w15-c0.05-seeds80-99.json",
+    "piper-act-v7-te-newest-w50-c0.05-seeds80-99.json",
+    "piper-act-v7-te-newest-w15-c0.1-seeds80-99.json",
+    "piper-act-v7-te-newest-w25-c0.1-seeds80-99.json",
+    "piper-act-v7-te-newest-w50-c0.01-seeds80-99.json",
+    "piper-act-v7-te-newest-w50-c0.1-seeds80-99.json"
+  ],
+  "baselines": {
+    "queue35": "piper-act-v7-queue35-seeds80-99.json",
+    "oldest_te_window50_coeff0.01": "piper-act-v7-seeds80-99.json"
+  },
+  "finalists": {
+    "queue": {
+      "n_action_steps": 35
+    },
+    "te": {
+      "ensemble_direction": "newest",
+      "ensemble_window": 25,
+      "ensemble_coeff": 0.05
+    }
+  },
+  "validation_seeds": {
+    "seen": [
+      50,
+      69
+    ],
+    "independent": [
+      100,
+      119
+    ]
+  }
+}

@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from mujoco_multiarm.runners.act import ACTPolicy
+from mujoco_multiarm.runners.act import ENSEMBLE_DIRECTIONS, ACTPolicy
 from mujoco_multiarm.runners.cli import add_common_arguments, env_from_args
 from mujoco_multiarm.runners.evaluation import evaluate
 
@@ -19,19 +19,34 @@ def main() -> None:
     parser.add_argument("--policy-device", default="cpu")
     parser.add_argument("--ensemble-coeff", type=float, default=0.01)
     parser.add_argument(
+        "--ensemble-direction",
+        choices=ENSEMBLE_DIRECTIONS,
+        default="oldest",
+        help="Which prediction in the TE window receives the highest weight.",
+    )
+    parser.add_argument(
+        "--ensemble-window",
+        type=int,
+        help="Number of recent chunks to fuse (default: checkpoint chunk size).",
+    )
+    parser.add_argument(
         "--n-action-steps",
         type=int,
         help="Queue steps before replanning (default: checkpoint n_action_steps).",
     )
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--queue-only", action="store_true", help="Skip temporal ensembling."
     )
+    modes.add_argument("--te-only", action="store_true", help="Skip queue execution.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.episodes <= 0:
         parser.error("--episodes must be positive")
     if args.n_action_steps is not None and args.n_action_steps <= 0:
         parser.error("--n-action-steps must be positive")
+    if args.ensemble_window is not None and args.ensemble_window <= 0:
+        parser.error("--ensemble-window must be positive")
     if args.observation_mode != "vision":
         parser.error("ACT comparison requires --observation-mode vision")
 
@@ -42,6 +57,8 @@ def main() -> None:
             device=args.policy_device,
             temporal_ensemble=not open_loop,
             ensemble_coeff=args.ensemble_coeff,
+            ensemble_direction=args.ensemble_direction,
+            ensemble_window=args.ensemble_window,
             n_action_steps=steps,
         )
         report = evaluate(
@@ -51,6 +68,9 @@ def main() -> None:
             seed_start=args.seed,
         )
         report["execution"] = "open_loop" if open_loop else "temporal_ensemble"
+        if not open_loop:
+            report["ensemble_direction"] = policy.ensemble_direction
+            report["ensemble_window"] = policy.ensemble_window
         if steps is not None:
             report["n_action_steps"] = steps
         for seed, episode in enumerate(report["results"], start=args.seed):
@@ -65,8 +85,9 @@ def main() -> None:
         "observation_mode": args.observation_mode,
         "episodes_per_mode": args.episodes,
         "seed_start": args.seed,
-        "open_loop": run(open_loop=True),
     }
+    if not args.te_only:
+        result["open_loop"] = run(open_loop=True)
     if not args.queue_only:
         result["ensemble_coeff"] = args.ensemble_coeff
         result["temporal_ensemble"] = run(open_loop=False)

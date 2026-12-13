@@ -2,6 +2,61 @@
 
 脚本专家和训练模型的成绩分开报告。复现 v6 结果时请使用当时的代码（`dcc0c95`）、数据快照和权重；后续版本已改变闭爪时机和动作融合方式。
 
+## 2026-12-13 · Piper ACT v7 时间融合消融与独立验证
+
+**独立种子 100–119：35 步队列和最佳新 TE（最新预测优先、窗口 25、系数 0.05）均为 11/20（55%）。** 新 TE 在选参集上比队列多成功 3 次，但这一优势没有在独立集复现。若优先考虑放置成功率和推理开销，保留 35 步队列是合理的：队列每 35 步调用一次模型，TE 每步调用一次。这不是两种策略在总体上等效的证明。
+
+| 种子与用途 | 35 步队列 | 新 TE：25 / 0.05 | 50 步队列（历史） | 旧 TE：50 / 0.01（历史） |
+|---|---:|---:|---:|---:|
+| [100–119，独立测试](benchmarks/piper-act-v7-finalists-seeds100-119.json) | 11/20（55%） | 11/20（55%） | 未测 | 未测 |
+| [50–69，训练已见](benchmarks/piper-act-v7-finalists-seeds50-69.json) | 10/20（50%） | 15/20（75%） | 7/20（35%） | 10/20（50%） |
+| 80–99，训练未见、用于选参 | 11/20（55%） | 14/20（70%） | 5/20（25%） | 9/20（45%） |
+
+独立集逐种子配对：9 个两者都成功，只有队列成功的是 114、117，只有新 TE 成功的是 103、105，7 个都失败。两种方式各有 9 次超时，但失败分布不同：按 `grasp_miss / lift_miss / place_error / slip` 排列，队列为 **7 / 1 / 1 / 0**，新 TE 为 **2 / 3 / 4 / 0**。已见集只用于对齐[历史基线](benchmarks/piper-act-v7-seeds50-69.json)，不能当作泛化成绩。
+
+### 80–99：选择 TE 配置
+
+每个配置使用相同的 20 个初始位置。仅用下表选参：先比成功数，再比抓取和抬升失败总数（越少越好）；若仍并列，比成功回合平均步数，再取较小窗口、较小系数。窗口 15 和 25 在系数 0.05 时同为 14/20；前两类失败分别为 6 和 5，因此选窗口 25。在开始 50–69 和 100–119 评测之前已写入[冻结清单](benchmarks/piper-act-v7-te-selection.json)，之后未再调参。
+
+| 模式与窗口 / 系数（逐种子报告） | 成功率 | `grasp_miss` | `lift_miss` | `place_error` | `slip` |
+|---|---:|---:|---:|---:|---:|
+| [35 步队列（基线）](benchmarks/piper-act-v7-queue35-seeds80-99.json) | 11/20（55%） | 4 | 3 | 2 | 0 |
+| [旧预测优先 50 / 0.01（基线）](benchmarks/piper-act-v7-seeds80-99.json) | 9/20（45%） | 3 | 3 | 4 | 1 |
+| [最新优先 50 / 0.01（只改方向）](benchmarks/piper-act-v7-te-newest-w50-c0.01-seeds80-99.json) | 11/20（55%） | 2 | 5 | 2 | 0 |
+| [最新优先 15 / 0.05](benchmarks/piper-act-v7-te-newest-w15-c0.05-seeds80-99.json) | 14/20（70%） | 4 | 2 | 0 | 0 |
+| [最新优先 15 / 0.1](benchmarks/piper-act-v7-te-newest-w15-c0.1-seeds80-99.json) | 13/20（65%） | 2 | 4 | 1 | 0 |
+| [最新优先 25 / 0.05（入围）](benchmarks/piper-act-v7-te-newest-w25-c0.05-seeds80-99.json) | 14/20（70%） | 3 | 2 | 1 | 0 |
+| [最新优先 25 / 0.1](benchmarks/piper-act-v7-te-newest-w25-c0.1-seeds80-99.json) | 13/20（65%） | 3 | 3 | 1 | 0 |
+| [最新优先 50 / 0.05](benchmarks/piper-act-v7-te-newest-w50-c0.05-seeds80-99.json) | 13/20（65%） | 3 | 3 | 1 | 0 |
+| [最新优先 50 / 0.1](benchmarks/piper-act-v7-te-newest-w50-c0.1-seeds80-99.json) | 11/20（55%） | 3 | 4 | 2 | 0 |
+
+固定窗口 50 和系数 0.01 时，只反转方向便保留了旧 TE 的 9 次成功，并额外完成了种子 83、92。其余配置同时改变窗口或系数，不应把全部变化归因于方向。
+
+### 复现 TE 实验
+
+使用同一个本地 v7 checkpoint（权重 SHA-256 见冻结清单），不重训。输入仍为顶视和腕部 RGB 加本体状态，物体位置随机化，CPU/EGL、50 Hz，每回合最多 500 步。七组扫描共 140 个新回合，两名入围者在两批种子上共 80 个新回合；历史基线没有重跑。
+
+每次都预测完整的 50 步动作块。TE 只取最近 `m` 个块（`m` 不超过窗口，回合开始时用已有的块）；距当前 `j` 步的预测取块内第 `j` 个动作（从 0 起）。`newest` 的权重为 `exp(-coeff × j)`，`oldest` 为 `exp(-coeff × (m-1-j))`，均除以权重和。每回合清空历史；不传新参数时仍为 `oldest`、完整窗口。
+
+```bash
+export MUJOCO_GL=egl OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 HF_HUB_OFFLINE=1
+base=(pixi run -e lerobot python scripts/compare_act.py
+  --checkpoint checkpoints/mujoco_multiarm_act_v7/export/pretrained_model
+  --robot piper --task pick_place --randomize-objects --observation-mode vision
+  --policy-device cpu --episodes 20 --max-steps 500 --frame-skip 10 --action-scale 0.05)
+for pair in '15 0.05' '15 0.1' '25 0.05' '25 0.1' '50 0.05' '50 0.1' '50 0.01'; do
+  read -r w c <<< "$pair"
+  "${base[@]}" --seed 80 --te-only --ensemble-direction newest \
+    --ensemble-window "$w" --ensemble-coeff "$c" \
+    --output "outputs/act_v7/te-newest-w${w}-c${c}-seeds80-99.json"
+done
+for seed in 50 100; do
+  "${base[@]}" --seed "$seed" --n-action-steps 35 --ensemble-direction newest \
+    --ensemble-window 25 --ensemble-coeff 0.05 \
+    --output "outputs/act_v7/finalists-seeds${seed}-$((seed+19)).json"
+done
+```
+
 ## 2026-12-13 · Piper ACT v7 队列执行步数消融（未见种子 80–99）
 
 **35 步队列在这组种子上成功最多：11/20（55%），比 50 步队列多 6 次，比逐步时间融合（TE）多 2 次。** 固定下节的本地 v7 权重，不重训。模型每次仍预测 50 步；队列只执行前 `n_action_steps` 个动作，然后用最新观测重新预测。四组各跑 20 回合（共 80 个新回合）；50 步和 TE（系数 `0.01`）直接引用原报告，本次未重跑。

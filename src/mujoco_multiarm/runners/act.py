@@ -11,20 +11,36 @@ import numpy as np
 
 from .policies import Observation
 
+ENSEMBLE_DIRECTIONS = ("oldest", "newest")
+
 
 class TemporalEnsembler:
-    """Fuse current-action predictions with weights decaying from oldest to newest."""
+    """Fuse predictions for the current action from the last window of chunks."""
 
-    def __init__(self, chunk_size: int, action_dim: int, coeff: float = 0.01) -> None:
+    def __init__(
+        self,
+        chunk_size: int,
+        action_dim: int,
+        coeff: float = 0.01,
+        *,
+        direction: str = "oldest",
+        window_size: int | None = None,
+    ) -> None:
         if chunk_size <= 0 or action_dim <= 0:
             raise ValueError("chunk_size and action_dim must be positive")
-        if coeff < 0.0:
-            raise ValueError("coeff must be non-negative")
+        if not np.isfinite(coeff) or coeff < 0.0:
+            raise ValueError("coeff must be finite and non-negative")
+        if direction not in ENSEMBLE_DIRECTIONS:
+            raise ValueError(f"direction must be one of {ENSEMBLE_DIRECTIONS}")
+        window = chunk_size if window_size is None else window_size
+        if not 1 <= window <= chunk_size:
+            raise ValueError("window_size must be in [1, chunk_size]")
         self.chunk_size = int(chunk_size)
         self.action_dim = int(action_dim)
         self.coeff = float(coeff)
-        self.weights = np.exp(-self.coeff * np.arange(self.chunk_size))
-        self._chunks: deque[np.ndarray] = deque(maxlen=self.chunk_size)
+        self.direction = direction
+        self.weights = np.exp(-self.coeff * np.arange(window))
+        self._chunks: deque[np.ndarray] = deque(maxlen=window)
 
     def reset(self) -> None:
         self._chunks.clear()
@@ -41,7 +57,8 @@ class TemporalEnsembler:
         weight_sum = 0.0
         for index, previous in enumerate(self._chunks):
             lag = len(self._chunks) - 1 - index
-            weight = float(self.weights[index])
+            rank = index if self.direction == "oldest" else lag
+            weight = float(self.weights[rank])
             weighted += weight * previous[lag]
             weight_sum += weight
         return weighted / weight_sum
@@ -57,12 +74,16 @@ class ACTPolicy:
         device: str = "cpu",
         temporal_ensemble: bool = True,
         ensemble_coeff: float = 0.01,
+        ensemble_direction: str = "oldest",
+        ensemble_window: int | None = None,
         n_action_steps: int | None = None,
     ) -> None:
         self.checkpoint = Path(checkpoint)
         self.device = str(device)
         self.temporal_ensemble = bool(temporal_ensemble)
         self.ensemble_coeff = float(ensemble_coeff)
+        self.ensemble_direction = ensemble_direction
+        self.ensemble_window = ensemble_window
         self.n_action_steps = n_action_steps
         self.action_space = None
         self.policy = None
@@ -94,6 +115,8 @@ class ACTPolicy:
             )
         config = ACTConfig.from_pretrained(self.checkpoint, local_files_only=True)
         config.device = self.device
+        if self.temporal_ensemble and self.ensemble_window is None:
+            self.ensemble_window = config.chunk_size
         # The checkpoint contains the backbone; inference needs no ImageNet download.
         config.pretrained_backbone_weights = None
         if self.n_action_steps is not None:
@@ -131,6 +154,8 @@ class ACTPolicy:
                 config.chunk_size,
                 action_space.shape[0],
                 self.ensemble_coeff,
+                direction=self.ensemble_direction,
+                window_size=self.ensemble_window,
             )
             if self.temporal_ensemble
             else None
