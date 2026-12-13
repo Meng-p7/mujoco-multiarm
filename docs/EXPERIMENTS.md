@@ -2,6 +2,35 @@
 
 脚本专家和训练模型的成绩分开报告。复现 v6 结果时请使用当时的代码（`dcc0c95`）、数据快照和权重；后续版本已改变闭爪时机和动作融合方式。
 
+## 2026-12-13 · Piper ACT v7 队列执行步数消融（未见种子 80–99）
+
+**35 步队列在这组种子上成功最多：11/20（55%），比 50 步队列多 6 次，比逐步时间融合（TE）多 2 次。** 固定下节的本地 v7 权重，不重训。模型每次仍预测 50 步；队列只执行前 `n_action_steps` 个动作，然后用最新观测重新预测。四组各跑 20 回合（共 80 个新回合）；50 步和 TE（系数 `0.01`）直接引用原报告，本次未重跑。
+
+| 执行方式（逐种子报告） | 成功率 | 抓取未中 `grasp_miss` | 抬升失败 `lift_miss` | 放置偏差 `place_error` | 未稳定放置 `slip` |
+|---|---:|---:|---:|---:|---:|
+| [队列 10 步](benchmarks/piper-act-v7-queue10-seeds80-99.json) | 5/20（25%） | 9 | 5 | 1 | 0 |
+| [队列 15 步](benchmarks/piper-act-v7-queue15-seeds80-99.json) | 6/20（30%） | 6 | 6 | 2 | 0 |
+| [队列 25 步](benchmarks/piper-act-v7-queue25-seeds80-99.json) | 10/20（50%） | 4 | 4 | 2 | 0 |
+| [队列 35 步](benchmarks/piper-act-v7-queue35-seeds80-99.json) | 11/20（55%） | 4 | 3 | 2 | 0 |
+| [队列 50 步（基线）](benchmarks/piper-act-v7-seeds80-99.json) | 5/20（25%） | 3 | 4 | 8 | 0 |
+| [逐步 TE（基线）](benchmarks/piper-act-v7-seeds80-99.json) | 9/20（45%） | 3 | 3 | 4 | 1 |
+
+四列失败数按回合结束时的环境判定统计，所有失败均为 500 步超时。缩短队列并非越短越好：10 步与 50 步同为 5 次成功，但前者有 9 次抓取未中，后者有 8 次放置偏差。按种子配对，25 步成功的 10 个种子在 35 步也都成功，后者仅多了 seed 84。种子 80–99 均未参与权重训练（训练为 0–79）；若据此选用 35 步，应在另一批未用于选参的种子上验证。
+
+**复现四组新实验。** 与基线相同：Piper 抓取放置、物体位置随机化、双相机及本体状态、CPU/EGL，50 Hz（物理步长 0.002 s，`frame_skip=10`）。`--queue-only` 不运行 TE；不传 `--n-action-steps` 时队列沿用 checkpoint 配置。
+
+```bash
+export MUJOCO_GL=egl OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 HF_HUB_OFFLINE=1
+MODEL=checkpoints/mujoco_multiarm_act_v7/export/pretrained_model
+for n in 10 15 25 35; do
+  pixi run -e lerobot python scripts/compare_act.py \
+    --robot piper --task pick_place --randomize-objects --observation-mode vision \
+    --checkpoint "$MODEL" --policy-device cpu --queue-only --n-action-steps "$n" \
+    --episodes 20 --seed 80 --max-steps 500 --frame-skip 10 --action-scale 0.05 \
+    --output "outputs/act_v7/queue${n}-seeds80-99.json"
+done
+```
+
 ## 2026-12-13 · Piper ACT v7 模型闭环评测
 
 **未见种子 80–99：逐步时间融合成功 9/20（45%），50 步动作队列成功 5/20（25%）。** 两种方式从相同的 20 个物体位置出发：3 个种子两者都成功，6 个仅融合成功，2 个仅队列成功，9 个都失败。这 20 对回合里融合净多成功 4 次；不能据此断定换一批种子也会提高 20 个百分点。

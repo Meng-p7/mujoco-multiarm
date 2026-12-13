@@ -18,19 +18,31 @@ def main() -> None:
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--policy-device", default="cpu")
     parser.add_argument("--ensemble-coeff", type=float, default=0.01)
+    parser.add_argument(
+        "--n-action-steps",
+        type=int,
+        help="Queue steps before replanning (default: checkpoint n_action_steps).",
+    )
+    parser.add_argument(
+        "--queue-only", action="store_true", help="Skip temporal ensembling."
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.episodes <= 0:
         parser.error("--episodes must be positive")
+    if args.n_action_steps is not None and args.n_action_steps <= 0:
+        parser.error("--n-action-steps must be positive")
     if args.observation_mode != "vision":
         parser.error("ACT comparison requires --observation-mode vision")
 
     def run(open_loop: bool) -> dict:
+        steps = args.n_action_steps if open_loop else None
         policy = ACTPolicy(
             args.checkpoint,
             device=args.policy_device,
             temporal_ensemble=not open_loop,
             ensemble_coeff=args.ensemble_coeff,
+            n_action_steps=steps,
         )
         report = evaluate(
             lambda: env_from_args(args),
@@ -39,6 +51,8 @@ def main() -> None:
             seed_start=args.seed,
         )
         report["execution"] = "open_loop" if open_loop else "temporal_ensemble"
+        if steps is not None:
+            report["n_action_steps"] = steps
         for seed, episode in enumerate(report["results"], start=args.seed):
             episode["seed"] = seed
         return report
@@ -51,10 +65,11 @@ def main() -> None:
         "observation_mode": args.observation_mode,
         "episodes_per_mode": args.episodes,
         "seed_start": args.seed,
-        "ensemble_coeff": args.ensemble_coeff,
-        "open_loop": run(True),
-        "temporal_ensemble": run(False),
+        "open_loop": run(open_loop=True),
     }
+    if not args.queue_only:
+        result["ensemble_coeff"] = args.ensemble_coeff
+        result["temporal_ensemble"] = run(open_loop=False)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(json.dumps(result, indent=2, sort_keys=True))

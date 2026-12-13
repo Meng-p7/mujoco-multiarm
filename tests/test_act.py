@@ -1,6 +1,8 @@
+import json
 import subprocess
 import sys
 from contextlib import nullcontext
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -99,11 +101,50 @@ def test_load_policy_act_checkpoint(tmp_path, act_without_weights) -> None:
     assert policy.checkpoint == tmp_path / "model"
 
 
-@pytest.mark.parametrize("size", [2, 50])
-def test_act_policy_open_loop_reuses_action_chunk(act_without_weights, size) -> None:
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ([], [(False, None), (True, None)]),
+        (["--n-action-steps", "15"], [(False, 15), (True, None)]),
+        (["--queue-only", "--n-action-steps", "10"], [(False, 10)]),
+    ],
+)
+def test_compare_act_execution_modes(
+    monkeypatch, tmp_path, act_without_weights, flags, expected
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from scripts import compare_act
+
+    calls = []
+
+    def evaluate(env_factory, policy_factory, *, episodes, seed_start):
+        assert (episodes, seed_start) == (2, 80)
+        policy = policy_factory(None)
+        calls.append((policy.temporal_ensemble, policy.n_action_steps))
+        return {"results": [{} for _ in range(episodes)]}
+
+    output = tmp_path / "report.json"
+    monkeypatch.setattr(compare_act, "evaluate", evaluate)
+    argv = ["compare_act.py", "--checkpoint", "unused", "--observation-mode", "vision"]
+    argv += ["--episodes", "2", "--seed", "80", "--output", str(output), *flags]
+    monkeypatch.setattr(sys, "argv", argv)
+    compare_act.main()
+    report = json.loads(output.read_text())
+    assert calls == expected
+    assert report["open_loop"].get("n_action_steps") == expected[0][1]
+    assert ("temporal_ensemble" in report) == (len(expected) == 2)
+    for ensemble, _ in expected:
+        mode = "temporal_ensemble" if ensemble else "open_loop"
+        assert [r["seed"] for r in report[mode]["results"]] == [80, 81]
+
+
+@pytest.mark.parametrize(("size", "steps"), [(2, 2), (50, 50), (50, 10)])
+def test_act_policy_open_loop_reuses_action_chunk(
+    act_without_weights, size, steps
+) -> None:
     chunk = np.linspace(0.1, 0.9, size * 7, dtype=np.float32).reshape(size, 7)
     policy = act_without_weights("unused", temporal_ensemble=False)
-    policy.policy = _FakeACTPolicy([chunk, -chunk], n_action_steps=size)
+    policy.policy = _FakeACTPolicy([chunk, -chunk], n_action_steps=steps)
     policy.preprocessor = lambda batch: batch
     policy.postprocessor = lambda action: action
     policy.torch = type("Torch", (), {"inference_mode": staticmethod(nullcontext)})()
@@ -111,7 +152,7 @@ def test_act_policy_open_loop_reuses_action_chunk(act_without_weights, size) -> 
     policy._model_batch = lambda observation: observation
     policy._postprocess_action = lambda action: action
 
-    for expected in chunk:
+    for expected in chunk[:steps]:
         np.testing.assert_allclose(policy.act({}), expected)
     assert policy.policy.calls == 1
     np.testing.assert_allclose(policy.act({}), -chunk[0])
