@@ -47,6 +47,8 @@ pixi run python scripts/run_expert.py --robot yam --robot piper --task handoff -
 
 ![Piper 抓取并放置方块：左为顶视，右为腕部视角](docs/assets/piper-pick-place.gif)
 
+换成学出来的 ACT，它只看这两路画面和机械臂自己的状态，不知道方块坐标。v6 在 20 个新起点一次也没放好（0/20）；v7 换到另一批没用来训练、也没用来挑参数的起点，[独立测试的成功率是 11/20 = 55%](docs/EXPERIMENTS.md)。
+
 控制台把相机画面、夹爪开度和运动轨迹放在一起：
 
 ![仿真控制台，含相机画面、机械臂状态和播放按钮](docs/assets/console.png)
@@ -75,7 +77,7 @@ pixi run -e lerobot python scripts/export_lerobot.py data/piper_demo.hdf5 \
 
 **训练和试用模型。** ACT 是一种从演示中学习、一次预测接下来多步动作的模型。`kaggle/act/train_act.py` 默认用已发布的 `dream0906/pick_and_place` 数据训练，不会读取上面的本地样例。要在自己的 Kaggle 账号上训练，先在 `kaggle/act/kernel-metadata.json` 把 `id` 换成自己的项目，再用 `kaggle kernels push -p kaggle/act -t 14400` 提交；这会使用 GPU 配额。
 
-训练完成后，从 Kaggle 的 **Output** 下载整个 `export/pretrained_model/`（训练好的模型权重和配套配置）。放到下面 `--checkpoint` 指定的位置，脚本会从相同的起点各跑一回：一种做完预测的一串动作再看新画面，另一种每步都看新画面、综合多次预测（较早的预测权重更高）。
+训练完成后，从 Kaggle 的 **Output** 下载整个 `export/pretrained_model/`（训练好的模型权重和配套配置）。放到下面 `--checkpoint` 指定的位置，脚本会从相同的起点各跑一回：一种做完预测的一串动作再看新画面，另一种每步都看新画面，把对这一步的几次预测合起来。默认更信早先的预测，也可以改成更信最新的，并选用最近多少次预测。
 
 ```bash
 MUJOCO_GL=egl pixi run -e lerobot python scripts/compare_act.py --robot piper --task pick_place \

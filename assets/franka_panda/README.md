@@ -23,7 +23,7 @@ description](https://github.com/frankaemika/franka_ros/tree/develop/franka_descr
 
 1. Converted the DAE [mesh
    files](https://github.com/frankaemika/franka_ros/tree/develop/franka_description/meshes/visual)
-   to OBJ format using [Blender](https://www.blender.org/).
+   to OBJ format using [Blender](https://docs.blender.org/manual/en/latest/).
 2. Processed `.obj` files with [`obj2mjcf`](https://github.com/kevinzakka/obj2mjcf).
 3. Eliminated the perfectly flat `link0_6` from the resulting submeshes created for `link0`.
 4. Created a convex decomposition of the STL collision [mesh

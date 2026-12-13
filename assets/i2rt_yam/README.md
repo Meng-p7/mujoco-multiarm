@@ -9,13 +9,13 @@ See [CHANGELOG.md](./CHANGELOG.md) for a full history of changes.
 
 ## Overview
 
-This package contains a simplified robot description (MJCF) of the [YAM robot](https://i2rt.com/products/yam-manipulator) developed by [I2
+This package contains a simplified robot description (MJCF) of the [YAM robot](https://doc.i2rt.com/products/yam.html) developed by [I2
 RT Robotics](https://i2rt.com/). It is derived from the [publicly available
 URDF
-description](https://github.com/i2rt-robotics/i2rt/blob/main/robot_models/yam/yam.urdf).
+description](https://github.com/i2rt-robotics/i2rt/blob/d4efb66d81bd8bde42909880b16591d4af82e8c0/robot_models/yam/yam.urdf).
 
 <p float="left">
-  <img src="yam.png" width="400">
+  <img src="https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie/526cc497b73413ecd990200b926be9357c6e6b26/i2rt_yam/yam.png" width="400" alt="YAM arm">
 </p>
 
 ## MJCF derivation steps
