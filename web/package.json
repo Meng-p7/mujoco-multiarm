@@ -1,0 +1,22 @@
+{
+  "name": "mujoco-multiarm-showroom",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scenes": "cd .. && pixi run python scripts/export_web_scenes.py",
+    "predev": "npm run scenes",
+    "dev": "vite",
+    "prebuild": "npm run scenes",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@mujoco/mujoco": "3.17.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "vite": "7.3.8"
+  }
+}

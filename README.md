@@ -1,11 +1,14 @@
 <div align="center">
   <h1>MuJoCo Multiarm</h1>
+  <p><strong><a href="https://meng-p7.github.io/mujoco-multiarm/">在线试玩：进入 3D 交互展厅 →</a></strong> · 浏览器本地实时仿真，无需安装 Python</p>
   <p>在电脑上看机械臂抓方块、插销，或把同一个方块从一只机械臂交给另一只。</p>
   <img src="docs/assets/handoff.gif" width="720" alt="YAM 把方块放在工作台中间，Piper 接着把它搬到另一侧">
   <p><em>双臂交接不是空中递接：YAM 先放下方块并退开，Piper 再上前抓取。</em></p>
 </div>
 
 不需要真实机械臂，也不用先训练模型。演示里的 YAM、Piper 和 Franka 都按写好的步骤在仿真中操作。你也可以把动作和相机画面录下来，让模型从这些例子里学习，再看它能否独立完成同一任务。
+
+网页版提供 Piper 抓放、YAM 插销、Franka 抓放和双臂交接。拖动旋转视角，点击桌面随机摆放任务物体，再点 **运行专家**。想本地构建或部署到自己的 GitHub Pages，请看[展厅说明](web/README.md)。
 
 ## 快速开始
 

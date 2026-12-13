@@ -43,6 +43,10 @@ flowchart LR
 
 **双臂交接是另一项脚本实验。** 种子 0 上，挪动交接位置而不关闭碰撞检测后，YAM 与 Piper 的跨臂接触从 [11 个物理子步](benchmarks/handoff-2fb890a-seed0-contacts.csv)降为 0，最小净距约 18.3 mm。[修复后的演示](assets/handoff.gif)
 
+## 浏览器展厅：脚本专家与渲染帧率
+
+在 1080 × 768 视口下，从 `/mujoco-multiarm/` 加载生产构建，用无头 Chromium 148（ANGLE / AMD GFX1103_R1）各跑一次默认起点。Piper 和 Franka 分别完成抓放，YAM 销尖进入孔底，双臂场景中先后观测到 YAM 与 Piper 抬起同一方块并放到目标区。四次运行的面板采样中位数均为 **60 FPS**。这是该设备上的脚本演示，不是所有设备的最低帧率，也不是 ACT 策略成绩。[复现浏览器验收](../web/README.md#浏览器验收与部署)。
+
 <details>
 <summary>复现：重画图表、采集专家演示、重跑模型对照（Bash，从仓库根目录运行）</summary>
 

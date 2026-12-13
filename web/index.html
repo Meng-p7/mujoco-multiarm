@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102427" />
+    <meta
+      name="description"
+      content="在浏览器中用 MuJoCo 实时操控 Piper、YAM 和 Franka，观察抓放、插销与双臂交接。"
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23102427'/%3E%3Cpath d='m6 24 6-14 13 6-4 6' fill='none' stroke='%236be3c7' stroke-width='4'/%3E%3C/svg%3E"
+    />
+    <title>机械臂交互展厅 · MuJoCo Multiarm</title>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">M</span> MULTIARM <span class="slash">/</span>
+        <span>LAB</span>
+      </div>
+      <span class="tag">WEB SIMULATOR</span>
+    </header>
+    <main>
+      <div class="intro">
+        <p class="eyebrow">ROBOTICS &nbsp;/&nbsp; INTERACTIVE SHOWROOM</p>
+        <h1>机械臂交互展厅</h1>
+        <p>选一台机械臂，改变物体起点，看脚本专家在真实接触中完成任务。</p>
+      </div>
+      <div class="console">
+        <aside>
+          <h2><small>01</small> 选择场景</h2>
+          <nav id="scenes" aria-label="场景选择"></nav>
+          <h2><small>02</small> 实验控制</h2>
+          <div class="actions">
+            <button id="run" class="primary" disabled>▶ &nbsp;运行专家</button>
+            <button id="scatter" disabled>随机摆放</button
+            ><button id="reset" disabled>重置场景</button>
+          </div>
+          <p id="description" class="brief">正在初始化物理引擎…</p>
+        </aside>
+        <section class="monitor" aria-label="仿真实时视图">
+          <div class="monitor-head">
+            <strong id="title">动力学工作台</strong><span class="live"><i></i> LIVE SIM</span>
+          </div>
+          <div class="stage">
+            <canvas
+              id="canvas"
+              aria-label="三维工作台：拖动旋转，滚轮缩放，点击桌面随机摆放物体"
+            ></canvas>
+            <div id="overlay" role="status">正在加载 MuJoCo WASM…</div>
+            <div class="stage-hint">拖动旋转 <b>·</b> 滚轮缩放 <b>·</b> 点击桌面随机摆放</div>
+          </div>
+          <div class="telemetry">
+            <div><span>专家状态</span><strong id="status" role="status">初始化</strong></div>
+            <div><span>仿真时间</span><output id="time">—</output></div>
+            <div><span>渲染帧率</span><output id="fps">—</output></div>
+          </div>
+          <div class="coordinates"><span>物体坐标 / m</span> <output id="coords">—</output></div>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <span id="engine">MuJoCo WASM × Three.js</span
+      ><a href="./scenes/licenses/README.md">模型许可</a>
+    </footer>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
