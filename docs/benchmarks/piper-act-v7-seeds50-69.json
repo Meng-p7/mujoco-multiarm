@@ -1,0 +1,288 @@
+{
+  "checkpoint": "checkpoints/mujoco_multiarm_act_v7/export/pretrained_model",
+  "ensemble_coeff": 0.01,
+  "episodes_per_mode": 20,
+  "observation_mode": "vision",
+  "open_loop": {
+    "episodes": 20,
+    "execution": "open_loop",
+    "failure_reasons": {
+      "grasp_miss": 5,
+      "lift_miss": 2,
+      "place_error": 6
+    },
+    "mean_success_steps": 71.71428571428571,
+    "outcomes": {
+      "success": 7,
+      "timeout": 13
+    },
+    "results": [
+      {
+        "outcome": "timeout",
+        "seed": 50,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 51,
+        "steps": 67,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 52,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 53,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 54,
+        "steps": 78,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 55,
+        "steps": 73,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 56,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 57,
+        "steps": 67,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 58,
+        "steps": 76,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 59,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 60,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 61,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 62,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 63,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 64,
+        "steps": 69,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 65,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 66,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 67,
+        "steps": 72,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 68,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 69,
+        "steps": 500,
+        "success": false
+      }
+    ],
+    "success_rate": 0.35,
+    "successes": 7
+  },
+  "randomize_objects": true,
+  "robot": [
+    "piper"
+  ],
+  "seed_start": 50,
+  "task": "pick_place",
+  "temporal_ensemble": {
+    "episodes": 20,
+    "execution": "temporal_ensemble",
+    "failure_reasons": {
+      "grasp_miss": 2,
+      "lift_miss": 2,
+      "place_error": 6
+    },
+    "mean_success_steps": 73.7,
+    "outcomes": {
+      "success": 10,
+      "timeout": 10
+    },
+    "results": [
+      {
+        "outcome": "timeout",
+        "seed": 50,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 51,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 52,
+        "steps": 70,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 53,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 54,
+        "steps": 79,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 55,
+        "steps": 74,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 56,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 57,
+        "steps": 67,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 58,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 59,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 60,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 61,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "timeout",
+        "seed": 62,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 63,
+        "steps": 81,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 64,
+        "steps": 71,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 65,
+        "steps": 82,
+        "success": true
+      },
+      {
+        "outcome": "timeout",
+        "seed": 66,
+        "steps": 500,
+        "success": false
+      },
+      {
+        "outcome": "success",
+        "seed": 67,
+        "steps": 70,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 68,
+        "steps": 76,
+        "success": true
+      },
+      {
+        "outcome": "success",
+        "seed": 69,
+        "steps": 67,
+        "success": true
+      }
+    ],
+    "success_rate": 0.5,
+    "successes": 10
+  }
+}

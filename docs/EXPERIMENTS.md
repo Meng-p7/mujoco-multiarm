@@ -2,6 +2,35 @@
 
 脚本专家和训练模型的成绩分开报告。复现 v6 结果时请使用当时的代码（`dcc0c95`）、数据快照和权重；后续版本已改变闭爪时机和动作融合方式。
 
+## 2026-12-13 · Piper ACT v7 模型闭环评测
+
+**未见种子 80–99：逐步时间融合成功 9/20（45%），50 步动作队列成功 5/20（25%）。** 两种方式从相同的 20 个物体位置出发：3 个种子两者都成功，6 个仅融合成功，2 个仅队列成功，9 个都失败。这 20 对回合里融合净多成功 4 次；不能据此断定换一批种子也会提高 20 个百分点。
+
+| 种子（逐回合报告） | 执行方式 | 成功 | 抓取未中 `grasp_miss` | 抬升失败 `lift_miss` | 放置偏差 `place_error` | 未稳定放置 `slip` |
+|---|---|---:|---:|---:|---:|---:|
+| [80–99，未见](benchmarks/piper-act-v7-seeds80-99.json) | 动作队列 | 5/20（25%） | 3 | 4 | 8 | 0 |
+| 80–99，未见 | 时间融合 | 9/20（45%） | 3 | 3 | 4 | 1 |
+| [50–69，已见](benchmarks/piper-act-v7-seeds50-69.json) | 动作队列 | 7/20（35%） | 5 | 2 | 6 | 0 |
+| 50–69，已见 | 时间融合 | 10/20（50%） | 2 | 2 | 6 | 0 |
+
+所有失败回合均达到 500 步上限；表中失败类型取自回合结束时的环境判定。v7 的[训练演示](benchmarks/piper-act-v7-data.json)覆盖种子 **0–79**。50–69 是为了复跑文档中的历史基准：[v6](benchmarks/piper-act-v6.json) 在这组上两种方式均为 0/20，但这些位置对 v6 未见、对 v7 已见，且动作块长度和融合实现也不同，不能当作同一留出集的版本提升。
+
+**权重。** [Kaggle v7](https://www.kaggle.com/code/moon4413/mujoco-multiarm-act/version/7) 作业状态 `COMPLETE`，最终 checkpoint `last`。导出配置和训练摘要均指向数据快照 `a10aeeb9b0233bb7fe3e1d78f4d67b3373b3ba04`：30,000 步、batch 8、动作块 50。完整推理目录为 `checkpoints/mujoco_multiarm_act_v7/export/pretrained_model/`，含前后处理配置及归一化统计；`model.safetensors` 的 SHA-256 为 `621d53bcce6ee450a4935159bcc73b499d39c566cf2b26ce2b5180822d873fed`。权重只保存在本地，未覆盖 v6。
+
+**复现。** 评测代码 `38eee67`，LeRobot 0.7.0 / Torch 2.15.0 / MuJoCo 3.17.0。两种方式都只看本体状态和顶视、腕部 RGB，50 Hz；队列每 50 步重规划，融合每步重规划（系数 `0.01`，较早预测权重更高）。只有抓住、抬起并在目标处稳定释放才计成功。以下命令分别输出两组报告：
+
+```bash
+export MUJOCO_GL=egl OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
+MODEL=checkpoints/mujoco_multiarm_act_v7/export/pretrained_model
+for seed in 80 50; do
+  pixi run -e lerobot python scripts/compare_act.py \
+    --robot piper --task pick_place --randomize-objects --observation-mode vision \
+    --checkpoint "$MODEL" --policy-device cpu --ensemble-coeff 0.01 \
+    --episodes 20 --seed "$seed" --max-steps 500 \
+    --output "outputs/act_v7/seeds${seed}-$((seed+19)).json"
+done
+```
+
 ## 2026-12-12 · Piper v7 专家数据
 
 闭爪改为等手指稳定后再抬升。在种子 0–19 上专家仍为 **20/20 成功**，平均步数从 **122.95 降到 73.30**，近静止帧从 **42.86% 降到 4.98%**。种子 0–79 共采集 **80/80 条成功演示、5,856 帧、50 Hz**，闭爪用时 **10–14 步**。这是专家表现，不是 v7 模型成功率。见[逐种子统计与文件校验](benchmarks/piper-act-v7-data.json)和[数据快照](https://huggingface.co/datasets/dream0906/pick_and_place/tree/a10aeeb9b0233bb7fe3e1d78f4d67b3373b3ba04)。
